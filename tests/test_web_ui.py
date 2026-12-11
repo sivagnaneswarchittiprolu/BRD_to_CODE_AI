@@ -338,17 +338,20 @@ def test_multi_requirement_resets_all_agents_to_pending(monkeypatch, tmp_path):
 
     asyncio.run(scenario())
 
-    req2_all_pending = [
+    req2_pending = [
         s for s in snapshots
-        if s["req_index"] == 2 and all(st == "pending" for st in s["statuses"].values())
+        if s["req_index"] == 2
+        and s["statuses"]["A1"] == "passed"
+        and all(s["statuses"][a] == "pending" for a in ("A2", "A3", "A4", "A5", "A6"))
     ]
-    assert req2_all_pending, f"Expected all 6 agents pending at REQ-2 start, got: {snapshots}"
+    assert req2_pending, f"Expected A1 passed and A2–A6 pending at REQ-2 start, got: {snapshots}"
     req2_a2_running = [
         s for s in snapshots
         if s["req_index"] == 2 and s["statuses"]["A2"] == "running"
     ]
     assert req2_a2_running
-    for agent_id in ("A1", "A3", "A4", "A5", "A6"):
+    assert req2_a2_running[0]["statuses"]["A1"] == "passed"
+    for agent_id in ("A3", "A4", "A5", "A6"):
         assert req2_a2_running[0]["statuses"][agent_id] == "pending"
 
 

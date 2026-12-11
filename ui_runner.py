@@ -742,8 +742,10 @@ class PipelineManager:
 
     @staticmethod
     def _reset_agents_for_cycle(run: RunRecord, req_id: str) -> None:
-        """Reset all six agents to pending when a new requirement cycle begins."""
+        """Keep A1 passed and reset A2–A6 to pending when a new requirement cycle begins."""
         for agent_id, agent in run.agents.items():
+            if agent_id == "A1":
+                continue
             agent["status"] = "pending"
             if agent_id in {"A2", "A3", "A4", "A5"}:
                 agent["input_summary"] = f"Pending for {req_id}"

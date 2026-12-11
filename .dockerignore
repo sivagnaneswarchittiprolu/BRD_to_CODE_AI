@@ -47,7 +47,8 @@ out/
 
 # Development and generated build artifacts
 tests/
-eval/
+eval/*
+!eval/eval_set.jsonl
 docs/
 build/
 dist/

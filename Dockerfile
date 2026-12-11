@@ -32,6 +32,7 @@ RUN python -m pip install --no-cache-dir --no-compile -r requirements-container.
 
 COPY agents/ ./agents/
 COPY data/ ./data/
+COPY eval/eval_set.jsonl ./eval/eval_set.jsonl
 COPY kb/ ./kb/
 COPY web/ ./web/
 COPY auth.py config.py entrypoint.py graph.py run.py schemas.py state.py ui_runner.py web_ui.py ./

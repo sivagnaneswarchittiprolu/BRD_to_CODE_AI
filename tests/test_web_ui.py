@@ -450,3 +450,81 @@ def test_jwt_signup_login_password_hash_and_email_notification(monkeypatch, tmp_
             assert [f["rel_path"] for f in arts["files"]] == ["backend/sign_in_endpoint.py"]
 
     asyncio.run(scenario())
+
+
+def test_postgres_user_store_sql_flow(monkeypatch, tmp_path):
+    import auth
+
+    table = {}
+
+    class FakeCursor:
+        def __init__(self):
+            self._row = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params=None):
+            norm = " ".join(sql.split()).lower()
+            if norm.startswith("create table if not exists users"):
+                self._row = None
+            elif norm.startswith("insert into users"):
+                email, pw_hash, created_at = params
+                if email in table:
+                    self._row = None
+                else:
+                    table[email] = (pw_hash, created_at)
+                    self._row = (email,)
+            elif "select password_hash, created_at from users" in norm:
+                rec = table.get(params[0])
+                self._row = rec if rec else None
+            elif "select created_at from users" in norm:
+                rec = table.get(params[0])
+                self._row = (rec[1],) if rec else None
+
+        def fetchone(self):
+            return self._row
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return FakeCursor()
+
+    class FakePsycopg:
+        @staticmethod
+        def connect(url, autocommit=True):
+            assert url == "postgresql://codefactory:codefactory@postgres:5432/codefactory"
+            assert autocommit is True
+            return FakeConn()
+
+    monkeypatch.setattr(auth, "psycopg", FakePsycopg())
+
+    store = auth.UserStore(
+        secret_path=tmp_path / "jwt_secret",
+        database_url="postgresql://codefactory:codefactory@postgres:5432/codefactory",
+    )
+    assert store.backend_name == "postgres"
+
+    res = store.signup("pg@example.com", "pg-secret-99")
+    assert res["user"]["email"] == "pg@example.com"
+    assert table["pg@example.com"][0] != "pg-secret-99"
+
+    with pytest.raises(auth.AuthError) as dup:
+        store.signup("pg@example.com", "pg-secret-99")
+    assert dup.value.status == 409
+
+    with pytest.raises(auth.AuthError) as bad:
+        store.login("pg@example.com", "wrong-pass")
+    assert bad.value.status == 401
+
+    login_res = store.login("pg@example.com", "pg-secret-99")
+    verified = store.verify_user_token(login_res["token"])
+    assert verified["email"] == "pg@example.com"

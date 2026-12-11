@@ -107,6 +107,7 @@ def create_app(
             "model": s.llm_model,
             "base_url": s.llm_base_url or "",
             "key_configured": bool(s.llm_api_key or s.llm_provider == "ollama"),
+            "auth_backend": auth.backend_name,
             "langfuse_active": bool(
                 os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY")
             ),

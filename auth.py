@@ -18,6 +18,11 @@ try:
 except ImportError:  # pragma: no cover
     bcrypt = None  # type: ignore
 
+try:
+    import psycopg  # type: ignore
+except ImportError:  # pragma: no cover
+    psycopg = None  # type: ignore
+
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MIN_PASSWORD_LEN = 6
 DEFAULT_JWT_TTL = 24 * 60 * 60
@@ -136,17 +141,27 @@ def verify_jwt(token: str, secret: str) -> Dict[str, Any]:
 
 
 class UserStore:
-    """Thread-safe JSON-backed user store with bcrypt hashing and HS256 JWT."""
+    """Thread-safe user store (PostgreSQL via DATABASE_URL, or JSON fallback)
+    with bcrypt password hashing and HS256 JWT tokens."""
 
     def __init__(
         self,
         users_path: Optional[Path] = None,
         secret_path: Optional[Path] = None,
+        database_url: Optional[str] = None,
     ):
         base_dir = Path(os.getenv("AUTH_DIR", ".auth"))
         self.users_path = Path(users_path) if users_path else base_dir / "users.json"
         self.secret_path = Path(secret_path) if secret_path else base_dir / "jwt_secret"
+        resolved_db = (
+            database_url
+            if database_url is not None
+            else ("" if users_path is not None else os.getenv("DATABASE_URL", ""))
+        ).strip()
+        self.database_url = resolved_db
+        self.backend_name = "postgres" if self.database_url else "json"
         self._lock = threading.Lock()
+        self._pg_initialized = False
 
     def _get_secret(self) -> str:
         env_secret = os.getenv("AUTH_SECRET", "").strip()
@@ -160,6 +175,30 @@ class UserStore:
         val = secrets.token_urlsafe(32)
         self.secret_path.write_text(val, encoding="utf-8")
         return val
+
+    def _pg_connect(self):
+        if psycopg is None:
+            raise AuthError(
+                "DATABASE_URL is configured but 'psycopg' is not installed.",
+                status=500,
+            )
+        return psycopg.connect(self.database_url, autocommit=True)
+
+    def _ensure_pg_schema(self) -> None:
+        if self._pg_initialized:
+            return
+        with self._pg_connect() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS users (
+                        email TEXT PRIMARY KEY,
+                        password_hash TEXT NOT NULL,
+                        created_at BIGINT NOT NULL
+                    )
+                    """
+                )
+        self._pg_initialized = True
 
     def _load_users(self) -> Dict[str, Dict[str, Any]]:
         if not self.users_path.exists():
@@ -176,14 +215,42 @@ class UserStore:
 
     def signup(self, email: str, password: str) -> Dict[str, Any]:
         clean_email = validate_credentials(email, password)
+        created_at = int(time.time())
+        pw_hash = hash_password(password)
+
+        if self.database_url:
+            with self._lock:
+                self._ensure_pg_schema()
+                with self._pg_connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            """
+                            INSERT INTO users (email, password_hash, created_at)
+                            VALUES (%s, %s, %s)
+                            ON CONFLICT (email) DO NOTHING
+                            RETURNING email
+                            """,
+                            (clean_email, pw_hash, created_at),
+                        )
+                        inserted = cur.fetchone()
+                if not inserted:
+                    raise AuthError(
+                        "An account with this email already exists. Please log in.",
+                        status=409,
+                    )
+                token = issue_jwt(clean_email, self._get_secret())
+            return {
+                "token": token,
+                "user": {"email": clean_email, "created_at": created_at},
+            }
+
         with self._lock:
             users = self._load_users()
             if clean_email in users:
                 raise AuthError("An account with this email already exists. Please log in.", status=409)
-            created_at = int(time.time())
             users[clean_email] = {
                 "email": clean_email,
-                "password_hash": hash_password(password),
+                "password_hash": pw_hash,
                 "created_at": created_at,
             }
             self._save_users(users)
@@ -197,6 +264,26 @@ class UserStore:
         clean_email = normalize_email(email)
         if not clean_email or not password:
             raise AuthError("Email and password are required.", status=400)
+
+        if self.database_url:
+            with self._lock:
+                self._ensure_pg_schema()
+                with self._pg_connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT password_hash, created_at FROM users WHERE email = %s",
+                            (clean_email,),
+                        )
+                        row = cur.fetchone()
+                if not row or not verify_password(password, row[0]):
+                    raise AuthError("Invalid email or password.", status=401)
+                token = issue_jwt(clean_email, self._get_secret())
+                created_at = int(row[1])
+            return {
+                "token": token,
+                "user": {"email": clean_email, "created_at": created_at},
+            }
+
         with self._lock:
             users = self._load_users()
             rec = users.get(clean_email)
@@ -212,6 +299,21 @@ class UserStore:
     def verify_user_token(self, token: str) -> Dict[str, Any]:
         claims = verify_jwt(token, self._get_secret())
         email = normalize_email(str(claims.get("email") or claims.get("sub") or ""))
+
+        if self.database_url:
+            with self._lock:
+                self._ensure_pg_schema()
+                with self._pg_connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT created_at FROM users WHERE email = %s",
+                            (email,),
+                        )
+                        row = cur.fetchone()
+                if not row:
+                    raise AuthError("User account not found. Please sign up.", status=401)
+                return {"email": email, "created_at": int(row[0]), "claims": claims}
+
         with self._lock:
             users = self._load_users()
             rec = users.get(email)

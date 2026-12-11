@@ -1,6 +1,7 @@
 # Runtime dependencies only. Test and evaluation tools are intentionally omitted.
 aiohttp
 bcrypt
+psycopg[binary]>=3.2
 langchain
 langchain-core
 langchain-google-genai

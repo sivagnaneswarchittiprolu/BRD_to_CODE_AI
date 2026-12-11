@@ -1,9 +1,30 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: code-factory-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-codefactory}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codefactory}
+      POSTGRES_DB: ${POSTGRES_DB:-codefactory}
+    ports:
+      - "5432:5432"
+    volumes:
+      - code_factory_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codefactory} -d ${POSTGRES_DB:-codefactory}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
   code-factory:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: code-factory
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "8080:8080"
     env_file:
@@ -16,6 +37,7 @@ services:
       CHECKPOINT_DB: /app/.checkpoints/code_factory.sqlite
       MEMORY_DIR: /app/.memory
       AUTH_DIR: /app/.auth
+      DATABASE_URL: ${DATABASE_URL:-postgresql://codefactory:codefactory@postgres:5432/codefactory}
     volumes:
       - ./out:/app/out
       - code_factory_chroma:/app/.chroma
@@ -29,6 +51,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  code_factory_pgdata:
   code_factory_chroma:
   code_factory_checkpoints:
   code_factory_memory:

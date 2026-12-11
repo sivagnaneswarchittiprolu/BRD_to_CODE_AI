@@ -9,6 +9,10 @@ const AGENT_META = [
   { id: "A6", name: "Delivery", role: "Idempotent Files & Memory" },
 ];
 
+const LS_TOKEN = "cf_jwt_token";
+const LS_USER = "cf_auth_user";
+const LS_ACCOUNTS = "cf_hashed_accounts";
+
 const state = {
   view: "overview",
   statusData: null,
@@ -21,7 +25,175 @@ const state = {
   inputTab: "sample",
   logFilter: "all",
   dismissedError: false,
+  dismissedNotifyRunId: null,
+  showNotifyBody: false,
+  authMode: "login",
+  authUser: null,
+  authToken: null,
 };
+
+async function hashLocalPassword(password, saltHex) {
+  if (window.crypto?.subtle) {
+    const enc = new TextEncoder();
+    const buf = await window.crypto.subtle.digest("SHA-256", enc.encode(`${saltHex}:${password}`));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  return `len:${password.length}:${saltHex}`;
+}
+
+async function saveLocalAccountMetadata(email, password) {
+  try {
+    const accounts = JSON.parse(localStorage.getItem(LS_ACCOUNTS) || "{}");
+    const salt = Array.from(window.crypto?.getRandomValues(new Uint8Array(8)) || [1, 2, 3, 4])
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const passwordHash = await hashLocalPassword(password, salt);
+    accounts[email] = {
+      email,
+      passwordHash: `sha256$${salt}$${passwordHash}`,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(LS_ACCOUNTS, JSON.stringify(accounts));
+  } catch (_) {
+    // ignore storage quota errors
+  }
+}
+
+function getAuthHeaders() {
+  return state.authToken ? { Authorization: `Bearer ${state.authToken}` } : {};
+}
+
+function setAuthMode(mode) {
+  state.authMode = mode;
+  document.getElementById("authTabLogin").classList.toggle("active", mode === "login");
+  document.getElementById("authTabSignup").classList.toggle("active", mode === "signup");
+  document.getElementById("authConfirmWrap").classList.toggle("hidden", mode !== "signup");
+  document.getElementById("authSubmitBtn").textContent =
+    mode === "signup" ? "Create Account & Issue JWT" : "Login with JWT";
+  document.getElementById("authPassword").setAttribute(
+    "autocomplete",
+    mode === "signup" ? "new-password" : "current-password"
+  );
+  showAuthError("");
+}
+
+function showAuthError(msg) {
+  const box = document.getElementById("authErrorBox");
+  if (!box) return;
+  if (!msg) {
+    box.textContent = "";
+    box.classList.add("hidden");
+  } else {
+    box.textContent = msg;
+    box.classList.remove("hidden");
+  }
+}
+
+function applyAuthenticatedSession(token, user) {
+  state.authToken = token;
+  state.authUser = user;
+  localStorage.setItem(LS_TOKEN, token);
+  localStorage.setItem(LS_USER, JSON.stringify(user));
+
+  document.getElementById("authView").classList.add("hidden");
+  document.getElementById("appShell").classList.remove("hidden");
+
+  const chip = document.getElementById("authUserBadge");
+  chip.textContent = user.email;
+  chip.classList.remove("hidden");
+  document.getElementById("logoutBtn").classList.remove("hidden");
+}
+
+function clearAuthSession(message = "") {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  state.authToken = null;
+  state.authUser = null;
+  localStorage.removeItem(LS_TOKEN);
+  localStorage.removeItem(LS_USER);
+
+  document.getElementById("authUserBadge").classList.add("hidden");
+  document.getElementById("logoutBtn").classList.add("hidden");
+  document.getElementById("appShell").classList.add("hidden");
+  document.getElementById("authView").classList.remove("hidden");
+  showAuthError(message);
+}
+
+async function handleAuthSubmit(e) {
+  e.preventDefault();
+  const email = document.getElementById("authEmail").value.trim().toLowerCase();
+  const password = document.getElementById("authPassword").value;
+  const confirm = document.getElementById("authConfirmPassword").value;
+  showAuthError("");
+
+  if (!email || !email.includes("@")) {
+    showAuthError("Please enter a valid email address.");
+    return;
+  }
+  if (!password || password.length < 6) {
+    showAuthError("Password must be at least 6 characters long.");
+    return;
+  }
+  if (state.authMode === "signup" && password !== confirm) {
+    showAuthError("Passwords do not match.");
+    return;
+  }
+
+  const btn = document.getElementById("authSubmitBtn");
+  btn.disabled = true;
+  btn.textContent = state.authMode === "signup" ? "Creating Account..." : "Signing In...";
+
+  try {
+    const endpoint = state.authMode === "signup" ? "/api/auth/signup" : "/api/auth/login";
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showAuthError(data.error || `Authentication failed (HTTP ${res.status}).`);
+      return;
+    }
+
+    await saveLocalAccountMetadata(email, password);
+    applyAuthenticatedSession(data.token, data.user);
+    document.getElementById("authForm").reset();
+    await fetchStatus();
+  } catch (err) {
+    showAuthError(`Connection error: ${err?.message || err}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent =
+      state.authMode === "signup" ? "Create Account & Issue JWT" : "Login with JWT";
+  }
+}
+
+async function bootstrapSession() {
+  const token = localStorage.getItem(LS_TOKEN);
+  if (!token) {
+    clearAuthSession();
+    return;
+  }
+  try {
+    const res = await fetch("/api/auth/me", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      clearAuthSession("Your session expired. Please log in again.");
+      return;
+    }
+    const data = await res.json();
+    applyAuthenticatedSession(token, data.user);
+    await fetchStatus();
+  } catch (_) {
+    clearAuthSession("Could not verify saved session. Please log in again.");
+  }
+}
 
 function esc(str) {
   return String(str ?? "")
@@ -212,6 +384,27 @@ function renderAll() {
     errorBanner.classList.remove("hidden");
   } else {
     errorBanner.classList.add("hidden");
+  }
+
+  const notifyBanner = document.getElementById("notificationBanner");
+  const notif = run?.email_notification;
+  if (notif && state.dismissedNotifyRunId !== run.run_id) {
+    const isSmtp = notif.status === "sent_smtp";
+    document.getElementById("notifyTitle").textContent = isSmtp
+      ? `Completion Email Sent to ${notif.to}`
+      : `Completion Message Dispatched to ${notif.to}`;
+    document.getElementById("notifyMeta").textContent = isSmtp
+      ? `${notif.subject} · Delivered via SMTP at ${notif.ts}`
+      : `${notif.subject} · Saved to local outbox (${notif.outbox_file})`;
+    const bodyEl = document.getElementById("notifyBodyPreview");
+    bodyEl.textContent = notif.body || "";
+    bodyEl.classList.toggle("hidden", !state.showNotifyBody);
+    document.getElementById("toggleNotifyBodyBtn").textContent = state.showNotifyBody
+      ? "Hide Message"
+      : "View Message";
+    notifyBanner.classList.remove("hidden");
+  } else {
+    notifyBanner.classList.add("hidden");
   }
 
   renderKpis();
@@ -688,6 +881,7 @@ function renderAgentDetail(agentId) {
     const deliv = run?.delivery || agent.details;
     const dir = deliv?.directory;
     const email = deliv?.email;
+    const notif = run?.email_notification || deliv?.email_notification;
     const mem = run?.memory_recall || deliv?.memory_records || [];
     bodyHtml = `
       <div class="panel">
@@ -707,11 +901,21 @@ function renderAgentDetail(agentId) {
             <div class="score-box"><div class="k">Written Files</div><div class="v">${dir.written?.length ?? 0}</div></div>
             <div class="score-box"><div class="k">Skipped (Identical)</div><div class="v">${dir.skipped?.length ?? 0}</div></div>
             <div class="score-box"><div class="k">Directory Errors</div><div class="v">${dir.errors?.length ?? 0}</div></div>
-            <div class="score-box"><div class="k">Email Channel</div><div class="v" style="font-size:13px">${email?.written?.length ? "Sent" : email?.errors?.length ? "Error" : "Skipped"}</div></div>
+            <div class="score-box"><div class="k">Email Channel</div><div class="v" style="font-size:13px">${email?.written?.length ? "Sent" : email?.errors?.length ? "Error" : notif ? "Local Outbox" : "Skipped"}</div></div>
           </div>
           ${deliv.report ? `<h3 style="margin:14px 0 6px;font-size:13.5px">Rendered Run Report (report.md)</h3><pre class="code-preview mini">${esc(deliv.report)}</pre>` : ""}
         `
             : `<div class="empty-state">Delivery has not run for the current session yet. Open <strong>Delivered Artifacts</strong> to browse previously delivered files.</div>`
+        }
+        ${
+          notif
+            ? `<h3 style="margin:18px 0 8px;font-size:13.5px">Registered Email Notification (${esc(notif.to)})</h3>
+               <div class="io-box" style="margin-bottom:8px">
+                 <div class="io-k">${esc(notif.subject)} · ${esc(notif.status)}</div>
+                 <div class="io-v mono" style="font-size:11.5px">${esc(notif.outbox_file || "")}</div>
+               </div>
+               <pre class="code-preview mini">${esc(notif.body || "")}</pre>`
+            : ""
         }
         <h3 style="margin:18px 0 8px;font-size:13.5px">Cross-Run Memory Records (${mem.length})</h3>
         ${
@@ -854,7 +1058,11 @@ async function startPipelineRun() {
       const fd = new FormData();
       fd.append("file", state.selectedFile);
       fd.append("auto_approve", String(autoApprove));
-      res = await fetch("/api/runs", { method: "POST", body: fd });
+      res = await fetch("/api/runs", {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: fd,
+      });
     } else if (state.inputTab === "paste") {
       const text = document.getElementById("pasteContent").value.trim();
       const filename = document.getElementById("pasteFilename").value.trim() || "custom_brd.md";
@@ -864,18 +1072,22 @@ async function startPipelineRun() {
       }
       res = await fetch("/api/runs", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ brd_text: text, filename, auto_approve: autoApprove }),
       });
     } else {
       const sampleName = document.getElementById("sampleSelect").value;
       res = await fetch("/api/runs", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({ sample_name: sampleName, auto_approve: autoApprove }),
       });
     }
 
+    if (res.status === 401) {
+      clearAuthSession("Your JWT session expired. Please sign in again.");
+      return;
+    }
     const data = await res.json();
     if (!res.ok) {
       alert(data.error || "Failed to start pipeline run.");
@@ -884,6 +1096,8 @@ async function startPipelineRun() {
     state.activeRun = data;
     state.selectedReqId = null;
     state.dismissedError = false;
+    state.dismissedNotifyRunId = null;
+    state.showNotifyBody = false;
     subscribeRunEvents(data.run_id);
     renderAll();
   } finally {
@@ -969,7 +1183,22 @@ function initEvents() {
     state.dismissedError = true;
     renderAll();
   });
+
+  document.getElementById("toggleNotifyBodyBtn").addEventListener("click", () => {
+    state.showNotifyBody = !state.showNotifyBody;
+    renderAll();
+  });
+  document.getElementById("dismissNotifyBtn").addEventListener("click", () => {
+    if (state.activeRun) state.dismissedNotifyRunId = state.activeRun.run_id;
+    renderAll();
+  });
+
+  document.querySelectorAll("#authTabs .tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setAuthMode(btn.dataset.authMode));
+  });
+  document.getElementById("authForm").addEventListener("submit", handleAuthSubmit);
+  document.getElementById("logoutBtn").addEventListener("click", () => clearAuthSession());
 }
 
 initEvents();
-fetchStatus();
+bootstrapSession();

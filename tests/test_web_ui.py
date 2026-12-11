@@ -285,3 +285,168 @@ def test_entrypoint_seeds_missing_chroma_and_execs(monkeypatch, tmp_path):
     assert out_dir.is_dir()
     assert mem_dir.is_dir()
     assert cp_db.parent.is_dir()
+
+
+def test_multi_requirement_resets_all_agents_to_pending(monkeypatch, tmp_path):
+    _patch_mock_pipeline(monkeypatch, tmp_path)
+
+    def fake_two_reqs(path, llm=None):
+        return [
+            Requirement(
+                id="REQ-1",
+                title="First endpoint",
+                description="First backend task.",
+                acceptance_criteria=["Works"],
+                source=f"{Path(path).name} — TS1",
+            ),
+            Requirement(
+                id="REQ-2",
+                title="Second endpoint",
+                description="Second backend task.",
+                acceptance_criteria=["Works too"],
+                source=f"{Path(path).name} — TS2",
+            ),
+        ]
+
+    monkeypatch.setattr(ui_runner.a1_brd_reader, "run", fake_two_reqs)
+
+    snapshots = []
+    orig_broadcast = ui_runner.PipelineManager._broadcast_snapshot
+
+    def capture_broadcast(self, run):
+        snapshots.append({
+            "req_index": run.current_req_index,
+            "statuses": {k: v["status"] for k, v in run.agents.items()},
+        })
+        orig_broadcast(self, run)
+
+    monkeypatch.setattr(ui_runner.PipelineManager, "_broadcast_snapshot", capture_broadcast)
+
+    async def scenario():
+        mgr = ui_runner.PipelineManager()
+        app = web_ui.create_app(manager=mgr)
+        async with TestClient(TestServer(app)) as client:
+            r_start = await client.post(
+                "/api/runs",
+                json={"filename": "two.md", "brd_text": "# BRD\n- TS1\n- TS2\n", "auto_approve": True},
+            )
+            assert r_start.status == 202
+            run_id = (await r_start.json())["run_id"]
+            done = await _wait_for_status(client, run_id, {"completed", "failed"})
+            assert done["status"] == "completed"
+            assert all(done["agents"][a]["status"] == "passed" for a in ("A1", "A2", "A3", "A4", "A5", "A6"))
+
+    asyncio.run(scenario())
+
+    req2_all_pending = [
+        s for s in snapshots
+        if s["req_index"] == 2 and all(st == "pending" for st in s["statuses"].values())
+    ]
+    assert req2_all_pending, f"Expected all 6 agents pending at REQ-2 start, got: {snapshots}"
+    req2_a2_running = [
+        s for s in snapshots
+        if s["req_index"] == 2 and s["statuses"]["A2"] == "running"
+    ]
+    assert req2_a2_running
+    for agent_id in ("A1", "A3", "A4", "A5", "A6"):
+        assert req2_a2_running[0]["statuses"][agent_id] == "pending"
+
+
+def test_jwt_signup_login_password_hash_and_email_notification(monkeypatch, tmp_path):
+    import auth
+    from agents import a6_delivery
+
+    out_dir = _patch_mock_pipeline(monkeypatch, tmp_path)
+    auth_dir = tmp_path / "auth"
+    monkeypatch.setenv("AUTH_DIR", str(auth_dir))
+
+    sent_emails = []
+    orig_deliver_email = a6_delivery.deliver_email
+
+    def spy_deliver_email(report, subject, to_addr=None):
+        sent_emails.append({"to_addr": to_addr, "subject": subject, "report": report})
+        return orig_deliver_email(report, subject, to_addr=to_addr)
+
+    monkeypatch.setattr(a6_delivery, "deliver_email", spy_deliver_email)
+
+    async def scenario():
+        store = auth.UserStore(
+            users_path=auth_dir / "users.json",
+            secret_path=auth_dir / "jwt_secret",
+        )
+        mgr = ui_runner.PipelineManager()
+        app = web_ui.create_app(manager=mgr, user_store=store)
+
+        async with TestClient(TestServer(app)) as client:
+            # 1. Signup hashes password & returns JWT
+            r_signup = await client.post(
+                "/api/auth/signup",
+                json={"email": "Coder@Example.com", "password": "secret-pass-123"},
+            )
+            assert r_signup.status == 201
+            signup_data = await r_signup.json()
+            assert signup_data["user"]["email"] == "coder@example.com"
+            assert signup_data["token"]
+
+            stored_users = json.loads((auth_dir / "users.json").read_text(encoding="utf-8"))
+            pw_hash = stored_users["coder@example.com"]["password_hash"]
+            assert pw_hash != "secret-pass-123"
+            assert auth.verify_password("secret-pass-123", pw_hash)
+
+            # Duplicate signup rejected
+            r_dup = await client.post(
+                "/api/auth/signup",
+                json={"email": "coder@example.com", "password": "secret-pass-123"},
+            )
+            assert r_dup.status == 409
+
+            # Wrong password rejected
+            r_bad_login = await client.post(
+                "/api/auth/login",
+                json={"email": "coder@example.com", "password": "wrong-password"},
+            )
+            assert r_bad_login.status == 401
+
+            # Valid login issues JWT
+            r_login = await client.post(
+                "/api/auth/login",
+                json={"email": "coder@example.com", "password": "secret-pass-123"},
+            )
+            assert r_login.status == 200
+            token = (await r_login.json())["token"]
+
+            # /api/auth/me verifies bearer JWT
+            r_me_unauth = await client.get("/api/auth/me")
+            assert r_me_unauth.status == 401
+            r_me = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+            assert r_me.status == 200
+            assert (await r_me.json())["user"]["email"] == "coder@example.com"
+
+            # 2. Start authenticated run -> sends message to registered email once all reqs complete
+            r_run = await client.post(
+                "/api/runs",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"filename": "auth_demo.md", "brd_text": "# BRD\n- TS1\n", "auto_approve": False},
+            )
+            assert r_run.status == 202
+            run_id = (await r_run.json())["run_id"]
+
+            awaiting = await _wait_for_status(client, run_id, {"awaiting_approval", "failed"})
+            assert awaiting["status"] == "awaiting_approval"
+            assert awaiting["recipient_email"] == "coder@example.com"
+            notif = awaiting["email_notification"]
+            assert notif is not None
+            assert notif["to"] == "coder@example.com"
+            assert "auth_demo.md" in notif["subject"]
+            assert "sign_in_endpoint.py" in notif["body"]
+            assert Path(notif["outbox_file"]).is_file()
+            assert any(e["to_addr"] == "coder@example.com" for e in sent_emails)
+
+            # Approve delivery and verify out/ artifacts stay clean (only code + manifest + report)
+            r_app = await client.post(f"/api/runs/{run_id}/approve")
+            assert r_app.status == 200
+            assert (out_dir / "backend" / "sign_in_endpoint.py").is_file()
+            arts = await (await client.get("/api/artifacts")).json()
+            assert [f["rel_path"] for f in arts["files"]] == ["backend/sign_in_endpoint.py"]
+
+    asyncio.run(scenario())

@@ -119,17 +119,19 @@ def render_report(artifacts: List[CodeArtifact], summary: dict,
     return "\n".join(lines)
 
 
-def deliver_email(report: str, subject: str) -> DeliveryResult:
+def deliver_email(report: str, subject: str,
+                  to_addr: Optional[str] = None) -> DeliveryResult:
     """Email channel — opt-in. Unconfigured → clean skip; connection or SMTP
     failure → collected error, never raised."""
     s = settings()
-    if not (s.smtp_host and s.smtp_to):
+    target_to = (to_addr or s.smtp_to or "").strip()
+    if not (s.smtp_host and target_to):
         return DeliveryResult(channel="email", skipped=["not configured"])
     try:
         msg = EmailMessage()
         msg["Subject"] = subject
         msg["From"] = s.smtp_user or "code-factory@localhost"
-        msg["To"] = s.smtp_to
+        msg["To"] = target_to
         msg.set_content(report)
         with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=15) as server:
             try:
@@ -140,17 +142,22 @@ def deliver_email(report: str, subject: str) -> DeliveryResult:
                 server.login(s.smtp_user, s.smtp_pass)
             server.send_message(msg)
         return DeliveryResult(channel="email",
-                              written=[f"sent to {s.smtp_to}"])
+                              written=[f"sent to {target_to}"])
     except (OSError, smtplib.SMTPException) as e:
         return DeliveryResult(channel="email", errors=[str(e)])
 
 
-def run(artifacts: List[CodeArtifact], summary: dict) -> dict:
+def run(artifacts: List[CodeArtifact], summary: dict,
+        recipient_email: Optional[str] = None) -> dict:
     """Deliver via every configured channel + render the report. Fails safe:
     returns a dict of results; only a total directory-write failure raises."""
     dir_result = deliver_directory(artifacts)
     report = render_report(artifacts, summary, [dir_result])
-    email_result = deliver_email(report, subject=f"Code Factory — {summary.get('brd', 'run')}")
+    email_result = deliver_email(
+        report,
+        subject=f"Code Factory — {summary.get('brd', 'run')}",
+        to_addr=recipient_email,
+    )
 
     out = Path(settings().output_dir)
     report_path = out / "report.md"

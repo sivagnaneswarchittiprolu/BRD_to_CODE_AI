@@ -1,5 +1,6 @@
 # Runtime dependencies only. Test and evaluation tools are intentionally omitted.
 aiohttp
+bcrypt
 langchain
 langchain-core
 langchain-google-genai

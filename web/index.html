@@ -7,10 +7,48 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=5">
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Auth Screen (Signup & Login with JWT + localStorage) -->
+  <section id="authView" class="auth-screen">
+    <div class="auth-card">
+      <div class="brand" style="border-bottom:none;padding-bottom:6px">
+        <div class="brand-mark">CF</div>
+        <div>
+          <div class="brand-title">Code Factory</div>
+          <div class="brand-sub">JWT Authentication · A1–A6</div>
+        </div>
+      </div>
+      <p class="auth-desc">Sign in or create an account to launch BRD-to-Code runs and receive a notification at your registered email once all requirements finish generating.</p>
+
+      <div class="tabs" id="authTabs">
+        <button type="button" class="tab-btn active" id="authTabLogin" data-auth-mode="login">Login</button>
+        <button type="button" class="tab-btn" id="authTabSignup" data-auth-mode="signup">Sign Up</button>
+      </div>
+
+      <form id="authForm" novalidate>
+        <label class="field-label" for="authEmail">Email Address</label>
+        <input id="authEmail" type="email" class="text-input" placeholder="developer@example.com" autocomplete="email" required>
+
+        <label class="field-label" for="authPassword">Password</label>
+        <input id="authPassword" type="password" class="text-input" placeholder="Minimum 6 characters" autocomplete="current-password" required>
+
+        <div id="authConfirmWrap" class="hidden">
+          <label class="field-label" for="authConfirmPassword">Confirm Password</label>
+          <input id="authConfirmPassword" type="password" class="text-input" placeholder="Re-enter password" autocomplete="new-password">
+        </div>
+
+        <div id="authErrorBox" class="auth-error hidden"></div>
+
+        <button id="authSubmitBtn" type="submit" class="btn btn-primary btn-lg" style="width:100%;margin-top:16px">Login with JWT</button>
+      </form>
+
+      <div class="auth-foot">Passwords are hashed with bcrypt/SHA-256 and JWT sessions are persisted in <span class="mono">localStorage</span>.</div>
+    </div>
+  </section>
+
+  <div id="appShell" class="app-shell hidden">
     <!-- Mobile backdrop -->
     <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
@@ -105,9 +143,11 @@
           </div>
         </div>
         <div class="topbar-right">
+          <span id="authUserBadge" class="user-chip mono hidden"></span>
           <span id="runStatusBadge" class="status-pill idle">Idle</span>
           <button id="refreshBtn" class="btn btn-ghost" title="Refresh workspace state">Refresh</button>
           <button id="jumpRunBtn" class="btn btn-primary">+ New BRD Run</button>
+          <button id="logoutBtn" class="btn btn-ghost hidden" title="Sign out">Logout</button>
         </div>
       </header>
 
@@ -130,6 +170,21 @@
           <span id="errorText"></span>
         </div>
         <button id="dismissErrorBtn" class="icon-btn" aria-label="Dismiss error">✕</button>
+      </div>
+
+      <!-- Registered Email Notification Banner -->
+      <div id="notificationBanner" class="notify-banner hidden">
+        <div class="notify-head">
+          <div class="approval-copy">
+            <strong id="notifyTitle">Completion Message Sent</strong>
+            <span id="notifyMeta"></span>
+          </div>
+          <div class="approval-actions">
+            <button id="toggleNotifyBodyBtn" class="btn btn-ghost">View Message</button>
+            <button id="dismissNotifyBtn" class="icon-btn" aria-label="Dismiss notification">✕</button>
+          </div>
+        </div>
+        <pre id="notifyBodyPreview" class="code-preview mini hidden"></pre>
       </div>
 
       <main class="content">
@@ -300,6 +355,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

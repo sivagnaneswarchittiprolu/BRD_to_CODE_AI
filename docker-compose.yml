@@ -15,12 +15,14 @@ services:
       CHROMA_DIR: /app/.chroma
       CHECKPOINT_DB: /app/.checkpoints/code_factory.sqlite
       MEMORY_DIR: /app/.memory
+      AUTH_DIR: /app/.auth
     volumes:
       - ./out:/app/out
       - code_factory_chroma:/app/.chroma
       - code_factory_checkpoints:/app/.checkpoints
       - code_factory_memory:/app/.memory
       - code_factory_uploads:/app/.ui_uploads
+      - code_factory_auth:/app/.auth
       - code_factory_cache:/home/app/.cache
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -31,4 +33,5 @@ volumes:
   code_factory_checkpoints:
   code_factory_memory:
   code_factory_uploads:
+  code_factory_auth:
   code_factory_cache:

@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import io
 import json
+import os
 import threading
 import time
 import uuid
@@ -231,6 +232,8 @@ class RunRecord:
     requirements: List[Dict[str, Any]] = field(default_factory=list)
     logs: List[Dict[str, Any]] = field(default_factory=list)
     delivery: Optional[Dict[str, Any]] = None
+    recipient_email: Optional[str] = None
+    email_notification: Optional[Dict[str, Any]] = None
     passing_artifacts_raw: List[Any] = field(default_factory=list)
     req_summary_raw: List[Dict[str, Any]] = field(default_factory=list)
     raw_requirements_obj: List[Any] = field(default_factory=list)
@@ -255,6 +258,8 @@ class RunRecord:
             "requirements": self.requirements,
             "logs": self.logs[-300:],
             "delivery": self.delivery,
+            "recipient_email": self.recipient_email,
+            "email_notification": self.email_notification,
         }
 
 
@@ -345,14 +350,17 @@ class PipelineManager:
         brd_name: Optional[str] = None,
         auto_approve: bool = False,
         llm: Any = None,
+        recipient_email: Optional[str] = None,
     ) -> RunRecord:
         path = Path(brd_path)
         run_id = uuid.uuid4().hex[:10]
+        clean_recipient = (recipient_email or "").strip().lower() or None
         rec = RunRecord(
             run_id=run_id,
             brd_name=brd_name or path.name,
             brd_path=path.as_posix(),
             auto_approve=auto_approve,
+            recipient_email=clean_recipient,
             brd_preview=_safe_read_text(path, limit=12000)
             if path.suffix.lower() in {".md", ".txt"}
             else "",
@@ -451,6 +459,9 @@ class PipelineManager:
                     app = build_graph(checkpointer=cp)
                     self._run_requirements_loop(run, requirements, app, brd_hash, callbacks)
 
+            # --- Notify registered user after code generation completes for all requirements ---
+            self._send_completion_notification(run)
+
             # --- A6: Approval gate or immediate delivery ---
             passing = run.passing_artifacts_raw
             if len(passing) == 0 or run.auto_approve:
@@ -503,6 +514,10 @@ class PipelineManager:
 
         for idx, req in enumerate(requirements):
             run.current_req_index = idx + 1
+            if idx > 0:
+                self._reset_agents_for_cycle(run, req.id)
+                self._broadcast_snapshot(run)
+
             req_rec = run.requirements[idx]
             req_rec["status"] = "running"
 
@@ -702,6 +717,7 @@ class PipelineManager:
                         if will_retry:
                             run.current_agent = "A4"
                             run.agents["A4"]["status"] = "running"
+                            run.agents["A5"]["status"] = "pending"
                     self._broadcast_snapshot(run)
 
             passed = bool(final_verdict and final_verdict.passed)
@@ -719,8 +735,22 @@ class PipelineManager:
                 passing_artifacts.append(art_for_delivery)
             self._broadcast_snapshot(run)
 
+        if requirements:
+            run.agents["A1"]["status"] = "passed"
         run.passing_artifacts_raw = passing_artifacts
         run.req_summary_raw = req_summary
+
+    @staticmethod
+    def _reset_agents_for_cycle(run: RunRecord, req_id: str) -> None:
+        """Reset all six agents to pending when a new requirement cycle begins."""
+        for agent_id, agent in run.agents.items():
+            agent["status"] = "pending"
+            if agent_id in {"A2", "A3", "A4", "A5"}:
+                agent["input_summary"] = f"Pending for {req_id}"
+                agent["output_summary"] = f"Waiting in {req_id} cycle"
+            elif agent_id == "A6":
+                agent["input_summary"] = "Waiting for all requirement cycles to finish"
+                agent["output_summary"] = "Pending delivery"
 
     def approve_delivery(self, run_id: str) -> Optional[RunRecord]:
         run = self.get_run(run_id)
@@ -740,6 +770,86 @@ class PipelineManager:
         self._log(run, "warn", "A6", "Delivery cancelled by user at approval gate")
         self._broadcast_snapshot(run)
         return run
+
+    def _send_completion_notification(self, run: RunRecord) -> None:
+        """Send/record completion message to the registered email after all requirements complete."""
+        recipient = (run.recipient_email or "").strip()
+        if not recipient:
+            return
+
+        rows = run.req_summary_raw or []
+        passed_rows = [r for r in rows if r.get("status") == "pass"]
+        subject = (
+            f"Code Factory — Code generation complete for {run.brd_name} "
+            f"({len(passed_rows)}/{len(rows)} passed)"
+        )
+        lines = [
+            f"Hello,",
+            "",
+            f"Code Factory has finished generating code for all {len(rows)} requirement(s) in {run.brd_name} (Run #{run.run_id}).",
+            f"Passed Judge checks: {len(passed_rows)} of {len(rows)}.",
+            "",
+            "Requirement Summary:",
+        ]
+        for r in rows:
+            fname = r.get("file") or "not delivered (Judge failed)"
+            lines.append(
+                f"- {r.get('id')}: {r.get('title')} [{r.get('layer')}] -> {r.get('status')} (attempts={r.get('attempts')}, file={fname})"
+            )
+        lines += [
+            "",
+            "Open the Code Factory dashboard to inspect generated code and download artifacts.",
+        ]
+        message_body = "\n".join(lines)
+
+        smtp_res = a6_delivery.deliver_email(
+            message_body,
+            subject=subject,
+            to_addr=recipient,
+        )
+        if smtp_res.written:
+            status = "sent_smtp"
+        elif smtp_res.errors:
+            status = "recorded_outbox_smtp_error"
+        else:
+            status = "recorded_outbox"
+
+        outbox_dir = Path(os.getenv("AUTH_DIR", ".auth")) / "outbox"
+        outbox_file = outbox_dir / f"{run.run_id}.json"
+        record = {
+            "run_id": run.run_id,
+            "to": recipient,
+            "subject": subject,
+            "body": message_body,
+            "status": status,
+            "smtp_result": smtp_res.model_dump(),
+            "ts": _now_iso(),
+            "outbox_file": outbox_file.as_posix(),
+        }
+        try:
+            outbox_dir.mkdir(parents=True, exist_ok=True)
+            outbox_file.write_text(json.dumps(record, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+        run.email_notification = record
+        if status == "sent_smtp":
+            self._log(run, "success", "A6", f"Completion email sent to registered address: {recipient}")
+        elif status == "recorded_outbox_smtp_error":
+            self._log(
+                run,
+                "warn",
+                "A6",
+                f"SMTP failed ({'; '.join(smtp_res.errors)}); message saved to local outbox for {recipient}",
+            )
+        else:
+            self._log(
+                run,
+                "success",
+                "A6",
+                f"Completion message dispatched to local outbox for registered email: {recipient}",
+            )
+        self._broadcast_snapshot(run)
 
     def _finalize_delivery(self, run: RunRecord) -> None:
         run.current_agent = "A6"
@@ -768,7 +878,15 @@ class PipelineManager:
             "requirements": req_summary,
             "delivered": len(artifacts),
         }
-        delivery = a6_delivery.run(artifacts, summary)
+        delivery = a6_delivery.run(
+            artifacts,
+            summary,
+            recipient_email=None if run.email_notification else run.recipient_email,
+        )
+        if run.email_notification:
+            delivery["email_notification"] = run.email_notification
+            if delivery.get("email", {}).get("skipped") == ["not configured"]:
+                delivery["email"] = run.email_notification["smtp_result"]
         a6_ms = int((time.time() - t0) * 1000)
 
         run.delivery = delivery

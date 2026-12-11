@@ -12,6 +12,7 @@ node_modules/
 .memory/
 .sf/
 .ui_uploads/
+.auth/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/

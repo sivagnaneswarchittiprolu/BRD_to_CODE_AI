@@ -20,9 +20,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --home-dir /home/app --create-home app \
-    && mkdir -p /app/out /app/.chroma /app/.checkpoints /app/.memory /app/.ui_uploads \
+    && mkdir -p /app/out /app/.chroma /app/.checkpoints /app/.memory /app/.ui_uploads /app/.auth \
     && mkdir -p /home/app/.cache \
-    && chown -R app:app /app/out /app/.chroma /app/.checkpoints /app/.memory /app/.ui_uploads /home/app
+    && chown -R app:app /app/out /app/.chroma /app/.checkpoints /app/.memory /app/.ui_uploads /app/.auth /home/app
 
 COPY --from=esbuild-deps /usr/local/bin/node /usr/local/bin/node
 COPY --from=esbuild-deps /build/node_modules ./node_modules
@@ -34,7 +34,7 @@ COPY agents/ ./agents/
 COPY data/ ./data/
 COPY kb/ ./kb/
 COPY web/ ./web/
-COPY config.py entrypoint.py graph.py run.py schemas.py state.py ui_runner.py web_ui.py ./
+COPY auth.py config.py entrypoint.py graph.py run.py schemas.py state.py ui_runner.py web_ui.py ./
 
 EXPOSE 8080
 

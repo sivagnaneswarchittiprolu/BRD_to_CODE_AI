@@ -21,6 +21,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from aiohttp import web
 
+from auth import AuthError, UserStore
 from config import settings
 from ui_runner import (
     PipelineManager,
@@ -34,6 +35,14 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 UPLOAD_DIR = Path(".ui_uploads")
 ALLOWED_BRD_EXTS = {".md", ".txt", ".pdf", ".docx"}
 MANAGER_KEY = web.AppKey("manager", PipelineManager)
+AUTH_KEY = web.AppKey("auth", UserStore)
+
+
+def _extract_bearer_token(request: web.Request) -> Optional[str]:
+    auth_hdr = (request.headers.get("Authorization") or "").strip()
+    if auth_hdr.lower().startswith("bearer "):
+        return auth_hdr[7:].strip()
+    return None
 
 
 def _is_safe_child(root: Path, candidate: Path) -> bool:
@@ -45,13 +54,50 @@ def _is_safe_child(root: Path, candidate: Path) -> bool:
         return False
 
 
-def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
+def create_app(
+    manager: Optional[PipelineManager] = None,
+    user_store: Optional[UserStore] = None,
+) -> web.Application:
     mgr = manager or PipelineManager()
+    auth = user_store or UserStore()
     app = web.Application(client_max_size=15 * 1024 * 1024)
     app[MANAGER_KEY] = mgr
+    app[AUTH_KEY] = auth
 
     async def index(_request: web.Request) -> web.FileResponse:
         return web.FileResponse(WEB_DIR / "index.html")
+
+    async def api_auth_signup(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except json.JSONDecodeError:
+            return web.json_response({"error": "Invalid JSON body"}, status=400)
+        try:
+            res = auth.signup(str(body.get("email") or ""), str(body.get("password") or ""))
+            return web.json_response(res, status=201)
+        except AuthError as exc:
+            return web.json_response({"error": exc.message}, status=exc.status)
+
+    async def api_auth_login(request: web.Request) -> web.Response:
+        try:
+            body = await request.json()
+        except json.JSONDecodeError:
+            return web.json_response({"error": "Invalid JSON body"}, status=400)
+        try:
+            res = auth.login(str(body.get("email") or ""), str(body.get("password") or ""))
+            return web.json_response(res, status=200)
+        except AuthError as exc:
+            return web.json_response({"error": exc.message}, status=exc.status)
+
+    async def api_auth_me(request: web.Request) -> web.Response:
+        token = _extract_bearer_token(request)
+        if not token:
+            return web.json_response({"error": "Missing bearer token"}, status=401)
+        try:
+            user = auth.verify_user_token(token)
+            return web.json_response({"user": {"email": user["email"], "created_at": user["created_at"]}})
+        except AuthError as exc:
+            return web.json_response({"error": exc.message}, status=exc.status)
 
     async def api_status(_request: web.Request) -> web.Response:
         s = settings()
@@ -83,6 +129,14 @@ def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
         return web.json_response(run.to_dict())
 
     async def api_start_run(request: web.Request) -> web.Response:
+        token = _extract_bearer_token(request)
+        recipient_email: Optional[str] = None
+        if token is not None:
+            try:
+                recipient_email = auth.verify_user_token(token)["email"]
+            except AuthError as exc:
+                return web.json_response({"error": exc.message}, status=exc.status)
+
         content_type = request.content_type or ""
         auto_approve = False
         brd_path: Optional[Path] = None
@@ -99,6 +153,8 @@ def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
                 if part.name == "auto_approve":
                     val = (await part.text()).strip().lower()
                     auto_approve = val in {"1", "true", "yes", "on"}
+                elif part.name == "notify_email" and not recipient_email:
+                    recipient_email = (await part.text()).strip().lower() or None
                 elif part.name == "file":
                     uploaded_name = Path(part.filename or "uploaded_brd.md").name
                     uploaded_bytes = await part.read()
@@ -123,6 +179,8 @@ def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
                 return web.json_response({"error": "Invalid JSON body"}, status=400)
 
             auto_approve = bool(body.get("auto_approve", False))
+            if not recipient_email and body.get("notify_email"):
+                recipient_email = str(body["notify_email"]).strip().lower() or None
             if body.get("sample_name"):
                 sample_name = Path(str(body["sample_name"])).name
                 cand = Path("data") / sample_name
@@ -148,7 +206,12 @@ def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
                     status=400,
                 )
 
-        run = mgr.start_run(str(brd_path), brd_name=brd_name, auto_approve=auto_approve)
+        run = mgr.start_run(
+            str(brd_path),
+            brd_name=brd_name,
+            auto_approve=auto_approve,
+            recipient_email=recipient_email,
+        )
         return web.json_response(run.to_dict(), status=202)
 
     async def api_approve_run(request: web.Request) -> web.Response:
@@ -242,6 +305,9 @@ def create_app(manager: Optional[PipelineManager] = None) -> web.Application:
 
     app.router.add_get("/", index)
     app.router.add_static("/static", WEB_DIR)
+    app.router.add_post("/api/auth/signup", api_auth_signup)
+    app.router.add_post("/api/auth/login", api_auth_login)
+    app.router.add_get("/api/auth/me", api_auth_me)
     app.router.add_get("/api/status", api_status)
     app.router.add_get("/api/runs", api_list_runs)
     app.router.add_post("/api/runs", api_start_run)

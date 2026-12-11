@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Code Factory — Multi-Agent BRD-to-Code Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile backdrop -->
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark">CF</div>
+        <div>
+          <div class="brand-title">Code Factory</div>
+          <div class="brand-sub">LangGraph · A1–A6</div>
+        </div>
+        <button id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="Close navigation">✕</button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-label">Workspace</div>
+        <button class="nav-item active" data-view="overview">
+          <span class="nav-dot"></span>
+          <span>Workflow Overview</span>
+        </button>
+        <button class="nav-item" data-view="artifacts">
+          <span class="nav-dot"></span>
+          <span>Delivered Artifacts</span>
+          <span id="navArtifactCount" class="nav-badge">0</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-label">Agent Inspectors</div>
+        <button class="nav-item" data-view="agent-A1" data-agent="A1">
+          <span class="agent-code">A1</span>
+          <span class="nav-text">BRD Reader</span>
+          <span class="status-pill mini idle" data-agent-pill="A1">idle</span>
+        </button>
+        <button class="nav-item" data-view="agent-A2" data-agent="A2">
+          <span class="agent-code">A2</span>
+          <span class="nav-text">Classifier</span>
+          <span class="status-pill mini idle" data-agent-pill="A2">idle</span>
+        </button>
+        <button class="nav-item" data-view="agent-A3" data-agent="A3">
+          <span class="agent-code">A3</span>
+          <span class="nav-text">Retriever</span>
+          <span class="status-pill mini idle" data-agent-pill="A3">idle</span>
+        </button>
+        <button class="nav-item" data-view="agent-A4" data-agent="A4">
+          <span class="agent-code">A4</span>
+          <span class="nav-text">Code Generator</span>
+          <span class="status-pill mini idle" data-agent-pill="A4">idle</span>
+        </button>
+        <button class="nav-item" data-view="agent-A5" data-agent="A5">
+          <span class="agent-code">A5</span>
+          <span class="nav-text">Judge</span>
+          <span class="status-pill mini idle" data-agent-pill="A5">idle</span>
+        </button>
+        <button class="nav-item" data-view="agent-A6" data-agent="A6">
+          <span class="agent-code">A6</span>
+          <span class="nav-text">Delivery</span>
+          <span class="status-pill mini idle" data-agent-pill="A6">idle</span>
+        </button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="env-card">
+          <div class="env-row">
+            <span class="env-key">Provider</span>
+            <span id="envProvider" class="env-val">—</span>
+          </div>
+          <div class="env-row">
+            <span class="env-key">Model</span>
+            <span id="envModel" class="env-val mono">—</span>
+          </div>
+          <div class="env-row">
+            <span class="env-key">KB Index</span>
+            <span id="envKb" class="env-val">—</span>
+          </div>
+          <div class="env-row">
+            <span class="env-key">Tracing</span>
+            <span id="envTracing" class="env-val">—</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="openSidebarBtn" class="icon-btn mobile-only" aria-label="Open navigation">☰</button>
+          <div>
+            <h1 id="pageTitle" class="page-title">Workflow Overview</h1>
+            <p id="pageSubtitle" class="page-subtitle">End-to-end BRD-to-Code pipeline with grounded retrieval, bounded judge retries, and idempotent delivery</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="runStatusBadge" class="status-pill idle">Idle</span>
+          <button id="refreshBtn" class="btn btn-ghost" title="Refresh workspace state">Refresh</button>
+          <button id="jumpRunBtn" class="btn btn-primary">+ New BRD Run</button>
+        </div>
+      </header>
+
+      <!-- Global Approval Banner (when A6 pauses for HITL) -->
+      <div id="approvalBanner" class="approval-banner hidden">
+        <div class="approval-copy">
+          <strong>Human Approval Gate (A6 Delivery)</strong>
+          <span id="approvalText">Validated artifacts are ready to be written to disk and emailed.</span>
+        </div>
+        <div class="approval-actions">
+          <button id="rejectDeliveryBtn" class="btn btn-ghost">Cancel Delivery</button>
+          <button id="approveDeliveryBtn" class="btn btn-success">Approve &amp; Deliver</button>
+        </div>
+      </div>
+
+      <!-- Global Error Banner -->
+      <div id="errorBanner" class="error-banner hidden">
+        <div class="error-copy">
+          <strong>Pipeline Error</strong>
+          <span id="errorText"></span>
+        </div>
+        <button id="dismissErrorBtn" class="icon-btn" aria-label="Dismiss error">✕</button>
+      </div>
+
+      <main class="content">
+        <!-- VIEW: OVERVIEW -->
+        <section id="view-overview" class="view active">
+          <!-- KPI Strip -->
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Active BRD</div>
+              <div id="kpiBrd" class="kpi-value mono">None selected</div>
+              <div id="kpiProgressText" class="kpi-meta">Ready to upload or select a sample</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Requirements</div>
+              <div id="kpiReqs" class="kpi-value">0 / 0</div>
+              <div class="progress-track"><div id="kpiProgressBar" class="progress-fill" style="width:0%"></div></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Judge Gate</div>
+              <div id="kpiJudge" class="kpi-value">0 passed</div>
+              <div id="kpiRetries" class="kpi-meta">0 retries triggered</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Delivered Artifacts</div>
+              <div id="kpiArtifacts" class="kpi-value">0 files</div>
+              <div class="kpi-meta">Grounded Python &amp; React outputs</div>
+            </div>
+          </div>
+
+          <!-- Pipeline Graph Visualization -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Pipeline Architecture (A1 → A6)</h2>
+                <span class="panel-sub">Click any agent node to open its dedicated inspection view</span>
+              </div>
+              <div class="legend">
+                <span class="legend-item"><i class="dot idle"></i>Idle</span>
+                <span class="legend-item"><i class="dot running"></i>Running</span>
+                <span class="legend-item"><i class="dot passed"></i>Passed</span>
+                <span class="legend-item"><i class="dot warning"></i>Retry / Gate</span>
+                <span class="legend-item"><i class="dot failed"></i>Failed</span>
+              </div>
+            </div>
+            <div class="pipeline-diagram" id="pipelineDiagram">
+              <!-- Populated by JS -->
+            </div>
+          </div>
+
+          <!-- Two-column Launchpad + Agent Cards -->
+          <div class="split-grid">
+            <!-- BRD Launchpad -->
+            <div class="panel" id="launchpadPanel">
+              <div class="panel-head">
+                <div>
+                  <h2>Start a Pipeline Run</h2>
+                  <span class="panel-sub">Upload a BRD file, paste Markdown, or run a built-in sample</span>
+                </div>
+              </div>
+
+              <div class="tabs" id="inputTabs">
+                <button class="tab-btn active" data-tab="sample">Sample BRDs</button>
+                <button class="tab-btn" data-tab="upload">Upload File</button>
+                <button class="tab-btn" data-tab="paste">Paste Markdown</button>
+              </div>
+
+              <div class="tab-pane active" id="tab-sample">
+                <label class="field-label" for="sampleSelect">Choose Sample BRD</label>
+                <select id="sampleSelect" class="select-input"></select>
+                <pre id="samplePreview" class="code-preview mini"></pre>
+              </div>
+
+              <div class="tab-pane" id="tab-upload">
+                <div id="dropZone" class="dropzone" tabindex="0">
+                  <input type="file" id="brdFileInput" accept=".md,.txt,.pdf,.docx" hidden>
+                  <div class="dropzone-icon">↑</div>
+                  <div class="dropzone-title">Drop your BRD file here or click to browse</div>
+                  <div class="dropzone-sub">Supports .md, .txt, .pdf, .docx (max 15 MB)</div>
+                  <div id="selectedFileBadge" class="selected-file hidden"></div>
+                </div>
+              </div>
+
+              <div class="tab-pane" id="tab-paste">
+                <label class="field-label" for="pasteFilename">Filename</label>
+                <input id="pasteFilename" class="text-input mono" value="custom_brd.md">
+                <label class="field-label" for="pasteContent">BRD Markdown</label>
+                <textarea id="pasteContent" class="textarea-input mono" rows="7" placeholder="# BRD — Title&#10;## 2. Technical Solution&#10;- **TS1 — ...**&#10;## 4. Test Cases&#10;- TC1: ..."></textarea>
+              </div>
+
+              <div class="run-controls">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="autoApproveCheck">
+                  <span>Auto-approve A6 delivery (skip interactive confirmation)</span>
+                </label>
+                <button id="startRunBtn" class="btn btn-primary btn-lg">Run Code Factory</button>
+              </div>
+            </div>
+
+            <!-- Live Logs -->
+            <div class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Live Execution Logs</h2>
+                  <span class="panel-sub">Real-time SSE stream from LangGraph nodes</span>
+                </div>
+                <div class="log-filters">
+                  <select id="logLevelFilter" class="select-input compact">
+                    <option value="all">All levels</option>
+                    <option value="info">Info</option>
+                    <option value="success">Success</option>
+                    <option value="warn">Warnings</option>
+                    <option value="error">Errors</option>
+                  </select>
+                </div>
+              </div>
+              <div id="liveLogs" class="log-console">
+                <div class="empty-state small">No active run logs yet. Launch a BRD run to stream agent events.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Individual Agent Summary Cards -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Agent Cards (A1–A6)</h2>
+                <span class="panel-sub">Input/output summaries and timings across the current run</span>
+              </div>
+            </div>
+            <div id="agentCardsGrid" class="agent-cards-grid"></div>
+          </div>
+
+          <!-- Requirement Execution Matrix -->
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Requirements Execution Matrix</h2>
+                <span class="panel-sub">Classification, retrieved citations, code output, and judge status per requirement</span>
+              </div>
+            </div>
+            <div id="reqMatrixContainer">
+              <div class="empty-state">No requirements processed in this session yet. Start a run above to trace every requirement through A1–A6.</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW: DEDICATED AGENT INSPECTOR -->
+        <section id="view-agent" class="view">
+          <div id="agentDetailContainer"></div>
+        </section>
+
+        <!-- VIEW: DELIVERED ARTIFACTS EXPLORER -->
+        <section id="view-artifacts" class="view">
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Delivered Artifacts Explorer</h2>
+                <span class="panel-sub">Inspect, verify SHA-256 manifests, and download generated Python &amp; React files</span>
+              </div>
+              <div class="panel-actions">
+                <a href="/api/artifacts/bundle.zip" class="btn btn-primary">Download All (.zip)</a>
+              </div>
+            </div>
+            <div id="artifactsExplorer"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

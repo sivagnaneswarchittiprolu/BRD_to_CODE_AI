@@ -1,0 +1,8 @@
+{
+  "name": "code-factory-validation",
+  "private": true,
+  "description": "Local JSX syntax validation for generated React artifacts",
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

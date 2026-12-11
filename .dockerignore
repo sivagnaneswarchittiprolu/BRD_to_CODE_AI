@@ -1,0 +1,54 @@
+.git
+.github
+.gitignore
+
+# Secrets and local credentials
+.env*
+**/.env*
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.cert
+*.der
+*.jks
+*.keystore
+secrets/
+**/secrets/
+
+# Local Python/Node environments and caches
+.venv/
+venv/
+env/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
+.cache/
+.deepeval/
+node_modules/
+
+# Runtime databases, uploads, and generated results
+.chroma/
+.checkpoints/
+.memory/
+.ui_uploads/
+out/
+*.sqlite
+*.sqlite3
+
+# Development and generated build artifacts
+tests/
+eval/
+docs/
+build/
+dist/
+*.log
+agent-assignment-brief (1).html

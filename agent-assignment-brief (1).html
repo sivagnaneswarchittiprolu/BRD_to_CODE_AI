@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Capstone — Multi-Agent Code Factory with LangChain</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F4F6F8; --surface:#FFFFFF; --sunk:#FAFBFC;
+    --ink:#14171C; --soft:#3A414B; --muted:#5B626D; --faint:#8A919C;
+    --line:#E2E6EC; --line2:#CDD3DC;
+    --blue:#2D46C9; --blue-d:#21338F; --blue-w:#EEF1FC;
+    --green:#1C7F55; --green-w:#E8F3ED;
+    --amber:#9A6414; --amber-w:#F7EFDD;
+    --sans:"IBM Plex Sans",system-ui,sans-serif;
+    --serif:"IBM Plex Serif",Georgia,serif;
+    --mono:"IBM Plex Mono",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+    font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased;
+    padding-top:env(safe-area-inset-top,0px)}
+  .wrap{max-width:900px;margin:0 auto;padding:0 24px}
+  .tok{font-family:var(--mono);font-size:.82em;background:var(--sunk);border:1px solid var(--line);
+    padding:.06em .4em;border-radius:5px;color:var(--blue-d);white-space:nowrap}
+
+  header{background:var(--surface);border-bottom:1px solid var(--line)}
+  .hd{padding:40px 0 34px;text-align:center}
+  .kick{font-size:12px;color:var(--muted);font-weight:600;letter-spacing:.02em;margin-bottom:14px}
+  h1{font-family:var(--serif);font-weight:600;font-size:clamp(26px,5vw,40px);
+    line-height:1.12;letter-spacing:-.01em;margin:0 auto 6px;max-width:18ch}
+
+  .sec{padding:38px 0}
+  .sec + .sec{border-top:1px solid var(--line)}
+  .lbl{display:flex;align-items:center;gap:10px;margin-bottom:22px}
+  .lbl .n{font-family:var(--mono);font-size:12px;color:var(--blue);font-weight:600}
+  .lbl h2{font-family:var(--serif);font-weight:600;font-size:20px;margin:0;letter-spacing:-.01em}
+  .lbl .ln{flex:1;height:1px;background:var(--line)}
+
+  /* PROBLEM STATEMENT */
+  .ps{font-size:15.5px;line-height:1.62;color:var(--soft);max-width:70ch}
+  .ps p{margin:0 0 14px}
+  .ps p:last-child{margin-bottom:0}
+  .ps b{color:var(--ink);font-weight:600}
+  .ps .lead{font-size:17px;color:var(--ink);line-height:1.5}
+  .goal{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}
+  @media(max-width:640px){.goal{grid-template-columns:1fr}}
+  .goal .g{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:8px;padding:14px 16px}
+  .goal .g.pain{border-left-color:var(--amber)}
+  .goal .g .k{font-size:11px;font-weight:600;color:var(--faint);margin-bottom:7px;letter-spacing:.02em}
+  .goal .g .v{font-size:13.5px;color:var(--soft);line-height:1.45}
+  .goal .g.pain .v b, .goal .g .v b{color:var(--ink);font-weight:600}
+  .success{margin-top:22px;background:var(--sunk);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .success .k{font-size:11.5px;font-weight:600;color:var(--faint);margin-bottom:11px;letter-spacing:.02em}
+  .success ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:9px 22px}
+  @media(max-width:560px){.success ul{grid-template-columns:1fr}}
+  .success li{display:flex;gap:9px;align-items:flex-start;font-size:13px;color:var(--soft);line-height:1.4}
+  .success li svg{flex:none;margin-top:2px;color:var(--green)}
+  .success li b{color:var(--ink);font-weight:600}
+
+  /* FLOW */
+  .flow{max-width:560px;margin:0 auto}
+  .io{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:12px;color:var(--muted);
+    background:var(--surface);border:1px dashed var(--line2);border-radius:20px;padding:6px 15px}
+  .ioc{text-align:center}
+  .conn{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 0}
+  .conn .bar{width:2px;height:12px;background:var(--line2)}
+  .conn .tag{font-family:var(--mono);font-size:11px;color:var(--faint);
+    background:var(--paper);padding:1px 8px;border-radius:10px;border:1px solid var(--line)}
+  .av{color:var(--line2)}
+  .node{display:flex;align-items:center;gap:14px;background:var(--surface);
+    border:1px solid var(--line2);border-radius:12px;padding:13px 16px}
+  .node .ibox{flex:none;width:38px;height:38px;border-radius:9px;background:var(--blue-w);
+    display:grid;place-items:center;color:var(--blue-d)}
+  .node .nm{font-weight:600;font-size:15px;line-height:1.2}
+  .node .nm b{font-family:var(--mono);color:var(--blue);font-weight:600;font-size:13px;margin-right:7px}
+  .node .ds{font-size:12.5px;color:var(--muted);line-height:1.35;margin-top:1px}
+  .node.j{border-color:#BFE0CE}.node.j .ibox{background:var(--green-w);color:var(--green)}
+  .branch{display:flex;justify-content:center;gap:10px;padding:6px 0}
+  .bpill{font-family:var(--mono);font-size:11.5px;padding:4px 12px;border-radius:7px;
+    display:flex;align-items:center;gap:6px;border:1px solid var(--line2);background:var(--surface);color:var(--soft)}
+  .bpill .d{width:7px;height:7px;border-radius:2px}
+  .bpill.fe .d{background:var(--blue)} .bpill.be .d{background:var(--green)}
+  .loop{display:flex;align-items:center;justify-content:center;gap:8px;margin:7px auto;width:max-content;
+    font-family:var(--mono);font-size:11.5px;color:var(--amber);background:var(--amber-w);
+    border:1px solid #E7D6B3;border-radius:20px;padding:4px 13px}
+  .ends{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:4px}
+  .end{display:flex;align-items:center;gap:9px;background:var(--surface);border:1px solid var(--line2);
+    border-radius:10px;padding:11px 16px;font-size:13px;font-weight:600;color:var(--ink)}
+  .end svg{color:var(--blue-d)}.end.alt svg{color:var(--green)}
+
+  .platform{margin:26px auto 0;max-width:620px;text-align:center}
+  .platform .cap{font-size:11.5px;color:var(--faint);font-weight:600;margin-bottom:9px}
+  .platform .row{display:flex;flex-wrap:wrap;gap:7px;justify-content:center}
+  .pchip{font-family:var(--mono);font-size:11.5px;background:var(--sunk);border:1px solid var(--line);
+    color:var(--soft);padding:4px 11px;border-radius:7px;display:flex;align-items:center;gap:6px}
+  .pchip .d{width:6px;height:6px;border-radius:50%;background:var(--blue)}
+
+  /* BUILD PATH */
+  .path{display:flex;flex-direction:column;gap:8px}
+  .pstep{display:flex;gap:14px;align-items:flex-start;background:var(--surface);
+    border:1px solid var(--line);border-radius:10px;padding:13px 16px}
+  .pstep .no{flex:none;width:26px;height:26px;border-radius:7px;background:var(--blue);color:#fff;
+    font-family:var(--mono);font-size:12px;font-weight:600;display:grid;place-items:center;margin-top:1px}
+  .pstep .bd{min-width:0}
+  .pstep .tt{font-weight:600;font-size:14px}
+  .pstep .ent{font-size:12.5px;color:var(--muted);line-height:1.4;margin-top:4px}
+  .pstep .ent b{color:var(--soft);font-weight:600}
+  .pstep .ls{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+  .pstep .dw{font-size:12px;color:var(--green);margin-top:7px;display:flex;gap:6px;align-items:flex-start}
+  .pstep .dw svg{flex:none;margin-top:2px}
+  .pstep .dw b{color:#166344;font-weight:600}
+
+  /* AGENT SPECS */
+  .spec{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:14px}
+  .spec .sh{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--sunk)}
+  .spec .sh .id{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--blue);flex:none}
+  .spec .sh .tt{font-weight:600;font-size:15.5px;color:var(--ink)}
+  .spec .sh.jg .id{color:var(--green)}
+  .spec .io2{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+  @media(max-width:560px){.spec .io2{grid-template-columns:1fr}}
+  .spec .io2 > div{padding:11px 18px}
+  .spec .io2 > div:first-child{border-right:1px solid var(--line)}
+  @media(max-width:560px){.spec .io2 > div:first-child{border-right:none;border-bottom:1px solid var(--line)}}
+  .spec .io2 .k{font-size:11px;font-weight:600;color:var(--faint);margin-bottom:3px}
+  .spec .io2 .v{font-size:12.5px;color:var(--soft);line-height:1.4}
+  .spec .io2 .v .tok2{font-family:var(--mono);font-size:11.5px;color:var(--blue-d)}
+  .spec .caps{padding:13px 18px 15px}
+  .spec .caps .k{font-size:11px;font-weight:600;color:var(--faint);margin-bottom:9px}
+  .spec .caps ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:7px 20px}
+  @media(max-width:560px){.spec .caps ul{grid-template-columns:1fr}}
+  .spec .caps li{position:relative;padding-left:17px;font-size:13px;color:var(--soft);line-height:1.4}
+  .spec .caps li::before{content:"";position:absolute;left:1px;top:7px;width:5px;height:5px;background:var(--blue);border-radius:1px}
+  .spec .done{display:flex;gap:9px;align-items:flex-start;padding:11px 18px;border-top:1px dashed var(--line2);background:var(--sunk);font-size:12.5px;color:var(--soft)}
+  .spec .done svg{flex:none;margin-top:2px;color:var(--green)}
+  .spec .done b{color:var(--ink);font-weight:600}
+
+  /* TILE GRID (surface + nfr) */
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  @media(max-width:860px){.grid{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}}
+  @media(max-width:420px){.grid{grid-template-columns:1fr}}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:15px 14px}
+  .tile .ic{color:var(--blue-d);margin-bottom:9px;display:flex}
+  .tile .t{font-weight:600;font-size:13.5px;line-height:1.2}
+  .tile .lib{font-family:var(--mono);font-size:10.5px;color:var(--blue-d);
+    border-top:1px solid var(--line);padding-top:8px;margin-top:9px;line-height:1.5}
+
+  /* ANATOMY */
+  .strip{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .strip > div{background:var(--surface);padding:15px 14px;text-align:center}
+  .strip .ic{color:var(--blue-d);margin-bottom:9px;display:flex;justify-content:center}
+  .strip .t{font-weight:600;font-size:13px}.strip .s{font-size:11.5px;color:var(--muted);margin-top:2px;line-height:1.3}
+  @media(max-width:620px){.strip{grid-template-columns:repeat(2,1fr)}}
+
+  /* STACK */
+  .stk{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  @media(max-width:640px){.stk{grid-template-columns:1fr}}
+  .grp{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:13px 15px}
+  .grp .h{font-size:12px;font-weight:600;color:var(--faint);margin-bottom:9px}
+  .grp .ls{display:flex;flex-wrap:wrap;gap:6px}
+  .lc{font-family:var(--mono);font-size:11.5px;background:var(--sunk);border:1px solid var(--line);
+    color:var(--soft);padding:3px 8px;border-radius:6px}
+  .lc.core{background:var(--blue-w);border-color:#C9D1F5;color:var(--blue-d)}
+
+  /* CHECKLISTS */
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+  @media(max-width:640px){.cols{grid-template-columns:1fr;gap:22px}}
+  .ck{list-style:none;margin:0;padding:0}
+  .ck li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--soft);margin-bottom:10px}
+  .ck li svg{flex:none;margin-top:2px;color:var(--green)}
+  .ck li b{color:var(--ink);font-weight:600}
+  .ck.x li svg{color:var(--blue)}
+  .skip{margin-top:20px;border-top:1px dashed var(--line2);padding-top:14px}
+  .skip .h{font-size:11.5px;color:var(--faint);font-weight:600;margin-bottom:9px}
+  .skip .ls{display:flex;flex-wrap:wrap;gap:6px}
+  .sc{font-family:var(--mono);font-size:11px;color:var(--muted);background:var(--sunk);
+    border:1px dashed var(--line2);padding:3px 9px;border-radius:6px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap hd">
+    <div class="kick">Hands-on AI Engineering · one-day capstone · working MVP</div>
+    <h1>Multi-agent code factory with LangChain</h1>
+  </div>
+</header>
+
+<!-- 01 PROBLEM STATEMENT -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">01</span><h2>The problem</h2><span class="ln"></span></div>
+    <div class="ps">
+      <p class="lead">When a Business Requirements Document lands, turning it into working code is slow and manual: an engineer reads it, decides what's frontend and what's backend, hunts through the codebase for helpers and components they can reuse, writes the code, gets it reviewed, and files it — for every requirement, every time.</p>
+      <p>Build an <b>automated engineering assistant</b> that does this end to end. Given a BRD, it must break the document into individual requirements, route each to the right side of the stack, ground its work in the team's existing reusable functions, generate real Python or React code, have that code reviewed against a quality bar, and deliver only what passes — to an inbox or a project directory.</p>
+      <p>The point is not a clever prompt. It is a <b>reliable system</b>: a pipeline of specialised agents that hand work to one another, recover from bad output, prove their quality through evaluation, and run the same way twice. That is what separates a demo from something a team would actually trust — and it is the skill this capstone trains.</p>
+
+      <div class="goal">
+        <div class="g pain">
+          <div class="k">WHY IT HURTS TODAY</div>
+          <div class="v">Manual, repetitive, and inconsistent. Reuse is missed, review is ad-hoc, nothing is traceable, and two engineers produce two different results from the same BRD.</div>
+        </div>
+        <div class="g">
+          <div class="k">WHAT YOU DELIVER</div>
+          <div class="v">A <b>governed, multi-agent pipeline</b> — BRD in, reviewed and grounded code out — that is observable, evaluated, guardrailed, and repeatable on open-source tooling.</div>
+        </div>
+      </div>
+
+      <div class="success">
+        <div class="k">SUCCESS CRITERIA — YOU ARE DONE WHEN</div>
+        <ul>
+          <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>A <b>real BRD runs end to end</b> and produces code with zero hand-editing</span></li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>Each requirement is <b>correctly routed</b> and grounded in <b>cited</b> reusable code</span></li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>Bad code is <b>caught and regenerated</b>; only passing code is delivered</span></li>
+          <li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>The run is <b>traced, evaluated, and idempotent</b> — re-running changes nothing</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 PIPELINE -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">02</span><h2>The pipeline</h2><span class="ln"></span></div>
+    <div class="flow">
+      <div class="ioc"><span class="io"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg> BRD file</span></div>
+      <div class="conn"><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div>
+        <div class="meta"><div class="nm"><b>A1</b>BRD Reader</div><div class="ds">Parse → structured requirements (Pydantic)</div></div></div>
+      <div class="conn"><div class="bar"></div><span class="tag">requirements</span><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3v12"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M18 8.5V12a6 6 0 0 1-6 6H8.5"/></svg></div>
+        <div class="meta"><div class="nm"><b>A2</b>Classifier</div><div class="ds">Route each requirement — frontend or backend</div></div></div>
+      <div class="branch"><span class="bpill fe"><span class="d"></span>frontend</span><span class="bpill be"><span class="d"></span>backend</span></div>
+      <div class="conn"><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg></div>
+        <div class="meta"><div class="nm"><b>A3</b>Knowledge Retriever</div><div class="ds">Hybrid search + rerank over the vector DB</div></div></div>
+      <div class="conn"><div class="bar"></div><span class="tag">functions + citations</span><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m9 8-4 4 4 4M15 8l4 4-4 4"/></svg></div>
+        <div class="meta"><div class="nm"><b>A4</b>Code Generator</div><div class="ds">Grounded code, under a token budget</div></div></div>
+      <div class="conn"><div class="bar"></div><span class="tag">code</span><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node j"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <div class="meta"><div class="nm"><b>A5</b>Judge</div><div class="ds">LLM-judge + programmatic checks, restricted local run</div></div></div>
+      <div class="loop"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M3 21v-5h5"/></svg> fails → back to A4 (capped)</div>
+      <div class="conn"><span class="tag">passes</span><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+
+      <div class="node"><div class="ibox"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/></svg></div>
+        <div class="meta"><div class="nm"><b>A6</b>Delivery</div><div class="ds">Send the approved code out</div></div></div>
+      <div class="conn"><div class="bar"></div><svg class="av" width="14" height="8" viewBox="0 0 14 8" fill="currentColor"><path d="M7 8 0 0h14z"/></svg></div>
+      <div class="ends"><span class="end"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m2 6 10 7L22 6"/></svg>Email to the team</span><span class="end alt"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2z"/></svg>Save to a directory</span></div>
+
+      <div class="platform">
+        <div class="cap">WRAPPING EVERY STAGE</div>
+        <div class="row">
+          <span class="pchip"><span class="d"></span>GLM client</span>
+          <span class="pchip"><span class="d"></span>Guardrails</span>
+          <span class="pchip"><span class="d"></span>Langfuse traces</span>
+          <span class="pchip"><span class="d"></span>Eval harness</span>
+          <span class="pchip"><span class="d"></span>Prompt cache</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 AGENT SPECS -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">03</span><h2>Agent contracts</h2><span class="ln"></span></div>
+
+    <div class="spec">
+      <div class="sh"><span class="id">A1</span><span class="tt">BRD Reader</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">A BRD file — <span class="tok2">pdf</span>, <span class="tok2">docx</span>, or <span class="tok2">md</span></div></div>
+        <div><div class="k">OUT</div><div class="v">A list of typed requirement objects (id, title, description, acceptance criteria)</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Load and extract text from each supported file type</li>
+          <li>Split long documents so nothing overflows the context budget</li>
+          <li>Emit one discrete requirement per unit of work, not a wall of text</li>
+          <li>Return a validated schema — reject or flag malformed items</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> a messy real BRD yields a clean, typed requirement list you can iterate over.</span></div>
+    </div>
+
+    <div class="spec">
+      <div class="sh"><span class="id">A2</span><span class="tt">Classifier</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">One requirement</div></div>
+        <div><div class="k">OUT</div><div class="v">The requirement tagged <span class="tok2">frontend</span> / <span class="tok2">backend</span> / <span class="tok2">shared</span> + a confidence value</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Decide the layer for any requirement, with a confidence score</li>
+          <li>Apply a threshold — low confidence routes to review or to both</li>
+          <li>Fan a shared requirement out to both downstream branches</li>
+          <li>Be swappable: few-shot LLM now, a trained model later</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> every requirement is routed correctly on a small hand-labelled set.</span></div>
+    </div>
+
+    <div class="spec">
+      <div class="sh"><span class="id">A3</span><span class="tt">Knowledge Retriever</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">A classified requirement</div></div>
+        <div><div class="k">OUT</div><div class="v">A ranked shortlist of reusable functions with signatures + source citations</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Search a seeded KB of Python + React functions in a vector DB</li>
+          <li>Combine keyword and semantic search, then rerank the results</li>
+          <li>Filter by layer so frontend work retrieves frontend code</li>
+          <li>Return citations, not just text — where each snippet came from</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> the top results are visibly the right functions for the requirement.</span></div>
+    </div>
+
+    <div class="spec">
+      <div class="sh"><span class="id">A4</span><span class="tt">Code Generator</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">A requirement + its retrieved functions</div></div>
+        <div><div class="k">OUT</div><div class="v">A code artifact — language, filename, body, usage notes</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Write runnable Python or React grounded in the retrieved code</li>
+          <li>Assemble context within a token budget (relevance first)</li>
+          <li>Emit a fixed output contract the next agents can rely on</li>
+          <li>Accept judge feedback and revise on a later pass</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> the generated file runs (or renders) without hand-editing.</span></div>
+    </div>
+
+    <div class="spec">
+      <div class="sh jg"><span class="id">A5</span><span class="tt">Judge</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">The requirement + the generated code</div></div>
+        <div><div class="k">OUT</div><div class="v">A verdict (pass/fail), per-criterion scores, and specific feedback</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Score against a written rubric — meets requirement, correct, safe, idiomatic</li>
+          <li>Run programmatic checks (lint / tests) alongside the model judgement</li>
+          <li>Execute the code in a restricted local subprocess with a timeout</li>
+          <li>Trigger regeneration on fail, up to a capped number of retries</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> bad code is caught and sent back, and good code passes — bounded.</span></div>
+    </div>
+
+    <div class="spec">
+      <div class="sh"><span class="id">A6</span><span class="tt">Delivery</span></div>
+      <div class="io2">
+        <div><div class="k">IN</div><div class="v">Approved code artifacts + a run summary</div></div>
+        <div><div class="k">OUT</div><div class="v">An email to the team, or files in a layer-organised directory, + a report</div></div>
+      </div>
+      <div class="caps"><div class="k">MUST BE ABLE TO</div>
+        <ul>
+          <li>Deliver two ways — email and filesystem — behind a clean tool interface</li>
+          <li>Render a readable run report alongside the code</li>
+          <li>Be idempotent — a repeated run never resends or overwrites identical output</li>
+          <li>Fail safely — a delivery error doesn't lose the generated work</li>
+        </ul>
+      </div>
+      <div class="done"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when</b> a full run lands in your inbox or a directory, and re-running is a no-op.</span></div>
+    </div>
+
+  </div>
+</section>
+
+<!-- 03 BUILD PATH -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">04</span><h2>Build path</h2><span class="ln"></span></div>
+    <div class="path">
+      <div class="pstep"><div class="no">0</div><div class="bd"><div class="tt">Harness &amp; tracing first</div><div class="ent">Before any agent: stand up a <b>trace span per LLM / tool / retrieval call</b> and a tiny eval set. In production the observability and eval layer is built first, not bolted on — it's what tells you whether anything you build next actually works.</div><div class="ls"><span class="lc core">langfuse</span><span class="lc">opentelemetry spans</span><span class="lc">10-case eval set</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> one run shows as a trace in Langfuse and a ~10-row eval set exists.</span></div></div></div>
+      <div class="pstep"><div class="no">1</div><div class="bd"><div class="tt">Model access &amp; typed I/O</div><div class="ent">Call <b>GLM directly</b> (base URL + key) behind one thin client module. Enforce <b>schema-validated output</b> on every call and wrap it with timeouts and retries — the contract, not the prompt, is what the rest of the system depends on.</div><div class="ls"><span class="lc core">init_chat_model</span><span class="lc">Pydantic contracts</span><span class="lc">tenacity retries</span><span class="lc">streaming</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> a single call returns schema-validated output, with retries.</span></div></div></div>
+      <div class="pstep"><div class="no">2</div><div class="bd"><div class="tt">A1 · Ingest the BRD</div><div class="ent">Parse real documents into <b>discrete, typed requirements</b>. Keep each within a token budget and attach provenance (which BRD, which section) so everything downstream is auditable.</div><div class="ls"><span class="lc">pypdf</span><span class="lc">unstructured</span><span class="lc">text-splitters</span><span class="lc">token budget</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> a real BRD yields a clean, typed requirement list.</span></div></div></div>
+      <div class="pstep"><div class="no">3</div><div class="bd"><div class="tt">A2 · Routing layer</div><div class="ent">A <b>deterministic routing layer</b> is what makes a modular agent system reliable. Classify each requirement to a layer with a confidence score; low confidence escalates rather than guessing.</div><div class="ls"><span class="lc">few-shot or trained classifier</span><span class="lc">confidence threshold</span><span class="lc">escalate-on-low</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> every labelled requirement routes correctly, with a confidence.</span></div></div></div>
+      <div class="pstep"><div class="no">4</div><div class="bd"><div class="tt">A3 · Grounded retrieval</div><div class="ent">RAG is the agent's <b>reality anchor</b>, and naive RAG fails predictably. Use <b>hybrid search + reranking</b> over the vector DB, filter by layer, and return <b>citations</b> so every generated line is traceable to a source.</div><div class="ls"><span class="lc core">chromadb</span><span class="lc">bm25 + dense</span><span class="lc">bge-reranker</span><span class="lc">citations</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> top results are the right functions, filtered by layer, cited.</span></div></div></div>
+      <div class="pstep"><div class="no">5</div><div class="bd"><div class="tt">A4 · Grounded generation</div><div class="ent">Generate code <b>grounded in the retrieved functions</b>, assembled relevance-first within the token budget, to a <b>fixed output contract</b>. One self-critique pass before it leaves the agent.</div><div class="ls"><span class="lc">relevance-first context</span><span class="lc">output contract</span><span class="lc">reflection pass</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> the generated file runs/renders and reuses a retrieved function.</span></div></div></div>
+      <div class="pstep"><div class="no">6</div><div class="bd"><div class="tt">A5 · Evaluation gate &amp; sandbox</div><div class="ent">The judge is an <b>in-workflow eval probe</b>: a rubric-scored LLM judge plus deterministic checks (lint / tests) run in a <b>restricted local subprocess with a timeout</b>. Fail routes back to A4, bounded by a retry cap.</div><div class="ls"><span class="lc">LLM-judge + rubric</span><span class="lc">ruff / pytest</span><span class="lc">restricted subprocess</span><span class="lc">bounded retries</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> broken code is caught and regenerated; good code passes; loop bounded.</span></div></div></div>
+      <div class="pstep"><div class="no">7</div><div class="bd"><div class="tt">A6 · Orchestrate, memory &amp; delivery</div><div class="ent">Wire the agents as a <b>stateful graph</b> with explicit routing, a <b>checkpointer</b> for resumability, and a human approval gate before side effects. Long-term memory is <b>explicit and scoped</b>, not a dumping ground. Delivery is <b>idempotent</b>.</div><div class="ls"><span class="lc core">langgraph graph</span><span class="lc core">mem0 scoped</span><span class="lc">checkpointer</span><span class="lc">human-in-the-loop</span><span class="lc">idempotent delivery</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> a full run delivers; re-running the same BRD changes nothing.</span></div></div></div>
+      <div class="pstep"><div class="no">8</div><div class="bd"><div class="tt">Harden: guardrails, gate &amp; run local</div><div class="ent">Add <b>pre-call guardrails</b> (injection + PII) because the BRD is untrusted input, run the <b>eval set as a CI gate</b> that blocks regressions, add semantic caching for cost, then run it <b>locally</b> as a CLI (or a simple local API).</div><div class="ls"><span class="lc">guardrails + PII</span><span class="lc">eval-gated CI</span><span class="lc">semantic cache</span><span class="lc">local CLI / API</span></div><div class="dw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m5 12 5 5L20 6"/></svg><span><b>Done when:</b> CI fails on a regression; an injected BRD attack is blocked; runs locally.</span></div></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 03 ENGINEERING SURFACE -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">05</span><h2>What the build must prove</h2><span class="ln"></span></div>
+    <div class="grid">
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 12h4l2-6 4 12 2-6h4"/></svg></div><div class="t">Production API &amp; reliability</div><div class="lib">langchain-openai · tenacity · Pydantic</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="6" width="18" height="4" rx="1"/><rect x="3" y="14" width="11" height="4" rx="1"/></svg></div><div class="t">Context engineering</div><div class="lib">tiktoken · compression</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="t">Hybrid RAG + rerank</div><div class="lib">chroma · rank-bm25 · bge-reranker</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h18M3 12h18M3 18h12"/><circle cx="20" cy="18" r="2"/></svg></div><div class="t">RAG &amp; system eval</div><div class="lib">ragas · deepeval · pytrec_eval</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></div><div class="t">Agent harness &amp; safe exec</div><div class="lib">langgraph · subprocess timeout</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3a4 4 0 0 1 4 4 3 3 0 0 1 1 5.8V17a3 3 0 0 1-6 0 3 3 0 0 1-6 0v-4.2A3 3 0 0 1 6 7a4 4 0 0 1 4-4"/></svg></div><div class="t">Memory &amp; state</div><div class="lib">mem0 · checkpointers</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5v4M12 11.5 5.5 17M12 11.5 18.5 17"/></svg></div><div class="t">Multi-agent orchestration</div><div class="lib">langgraph supervisor · HITL</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3v18h18"/><path d="m7 15 3-4 3 2 4-6"/></svg></div><div class="t">Observability &amp; tracing</div><div class="lib">langfuse · opentelemetry</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7z"/></svg></div><div class="t">Guardrails &amp; security</div><div class="lib">guardrails-ai · presidio · llama-guard</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7V5a1 1 0 0 1 1-1h4M20 7V5a1 1 0 0 0-1-1h-4M4 17v2a1 1 0 0 0 1 1h4M20 17v2a1 1 0 0 1-1 1h-4"/><path d="M8 12h8"/></svg></div><div class="t">LLMOps &amp; CI gate</div><div class="lib">langfuse prompts · pytest · CI</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 7h.01M7 17h.01"/></svg></div><div class="t">Run it locally</div><div class="lib">python CLI · fastapi (optional)</div></div>
+      <div class="tile"><div class="ic"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></div><div class="t">Caching &amp; cost</div><div class="lib">langchain cache · redis</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 ANATOMY -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">06</span><h2>Build each agent from these parts</h2><span class="ln"></span></div>
+    <div class="strip">
+      <div><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M14.7 6.3a4 4 0 0 0-5.6 5.6l-6 6a2 2 0 1 0 2.8 2.8l6-6a4 4 0 0 0 5.6-5.6l-2.5 2.5-2.1-2.1z"/></svg></div><div class="t">Tools</div><div class="s">Python functions it can call</div></div>
+      <div><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v4h4"/></svg></div><div class="t">The loop</div><div class="s">Reason → act → observe</div></div>
+      <div><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><div class="t">Schema</div><div class="s">Typed output, not free text</div></div>
+      <div><div class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3a4 4 0 0 1 4 4 3 3 0 0 1 1 5.8V17a3 3 0 0 1-6 0 3 3 0 0 1-6 0v-4.2A3 3 0 0 1 6 7a4 4 0 0 1 4-4"/></svg></div><div class="t">Memory</div><div class="s">Scoped per run and thread</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 LANGCHAIN DEPTH -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">07</span><h2>LangChain, in depth</h2><span class="ln"></span></div>
+    <div class="stk">
+      <div class="grp"><div class="h">Agents &amp; tools</div><div class="ls"><span class="lc core">@tool</span><span class="lc core">StructuredTool</span><span class="lc core">bind_tools</span><span class="lc core">create_react_agent</span><span class="lc core">AgentExecutor</span><span class="lc core">ToolNode</span></div></div>
+      <div class="grp"><div class="h">LCEL &amp; runnables</div><div class="ls"><span class="lc core">Runnable</span><span class="lc core">RunnableParallel</span><span class="lc core">RunnablePassthrough</span><span class="lc core">RunnableLambda</span><span class="lc core">| pipe</span><span class="lc core">.stream / .batch</span></div></div>
+      <div class="grp"><div class="h">Prompts &amp; messages</div><div class="ls"><span class="lc core">ChatPromptTemplate</span><span class="lc core">MessagesPlaceholder</span><span class="lc core">FewShotPromptTemplate</span><span class="lc core">SystemMessage</span></div></div>
+      <div class="grp"><div class="h">Structured output</div><div class="ls"><span class="lc core">with_structured_output</span><span class="lc core">PydanticOutputParser</span><span class="lc core">JsonOutputParser</span><span class="lc core">StrOutputParser</span></div></div>
+      <div class="grp"><div class="h">Retrieval — A3</div><div class="ls"><span class="lc core">RecursiveCharacterTextSplitter</span><span class="lc core">as_retriever</span><span class="lc core">MultiQueryRetriever</span><span class="lc core">ContextualCompression</span><span class="lc core">EnsembleRetriever</span><span class="lc core">create_retrieval_chain</span></div></div>
+      <div class="grp"><div class="h">LangGraph orchestration</div><div class="ls"><span class="lc core">StateGraph</span><span class="lc core">MessagesState</span><span class="lc core">add_conditional_edges</span><span class="lc core">Send</span><span class="lc core">Command</span><span class="lc core">interrupt</span><span class="lc core">START / END</span></div></div>
+      <div class="grp"><div class="h">Memory &amp; checkpoint</div><div class="ls"><span class="lc core">MemorySaver</span><span class="lc core">SqliteSaver</span><span class="lc core">PostgresSaver</span><span class="lc core">trim_messages</span><span class="lc core">thread_id</span><span class="lc core">BaseStore</span></div></div>
+      <div class="grp"><div class="h">Caching</div><div class="ls"><span class="lc core">set_llm_cache</span><span class="lc core">SQLiteCache</span><span class="lc core">RedisSemanticCache</span><span class="lc core">cache_control</span></div></div>
+      <div class="grp"><div class="h">Eval &amp; tracing (Langfuse)</div><div class="ls"><span class="lc core">@observe</span><span class="lc core">langfuse CallbackHandler</span><span class="lc core">BaseCallbackHandler</span><span class="lc core">callbacks config</span><span class="lc core">datasets &amp; scores</span></div></div>
+      <div class="grp"><div class="h">Resilience</div><div class="ls"><span class="lc core">with_retry</span><span class="lc core">with_fallbacks</span><span class="lc core">InMemoryRateLimiter</span><span class="lc core">max_concurrency</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 STACK -->
+<section class="sec">
+  <div class="wrap">
+    <div class="lbl"><span class="n">08</span><h2>Install stack — open source</h2><span class="ln"></span></div>
+    <div class="stk">
+      <div class="grp"><div class="h">Framework &amp; agents</div><div class="ls"><span class="lc core">langchain</span><span class="lc core">langgraph</span><span class="lc">langchain-core</span><span class="lc">langgraph-checkpoint-sqlite</span><span class="lc">langgraph-checkpoint-postgres</span></div></div>
+      <div class="grp"><div class="h">Model — GLM (Z.ai, direct)</div><div class="ls"><span class="lc core">langchain-openai</span><span class="lc core">init_chat_model</span><span class="lc">zhipuai</span><span class="lc">tiktoken</span></div></div>
+      <div class="grp"><div class="h">GLM endpoint &amp; config</div><div class="ls"><span class="lc core">base_url · api.z.ai/api/coding/paas/v4</span><span class="lc core">model · glm-4.6</span><span class="lc">ZHIPUAI_API_KEY</span></div></div>
+      <div class="grp"><div class="h">BRD parsing &amp; context</div><div class="ls"><span class="lc">pypdf</span><span class="lc">python-docx</span><span class="lc">unstructured</span><span class="lc">langchain-text-splitters</span></div></div>
+      <div class="grp"><div class="h">Classifier</div><div class="ls"><span class="lc">pydantic</span><span class="lc">scikit-learn</span><span class="lc">sentence-transformers</span></div></div>
+      <div class="grp"><div class="h">Knowledge base · vector DB</div><div class="ls"><span class="lc core">chromadb</span><span class="lc core">langchain-chroma</span><span class="lc">qdrant-client</span><span class="lc">pgvector</span><span class="lc">fastembed</span></div></div>
+      <div class="grp"><div class="h">Hybrid retrieval &amp; rerank</div><div class="ls"><span class="lc">rank-bm25</span><span class="lc">FlagEmbedding · bge-reranker</span><span class="lc">cross-encoder</span></div></div>
+      <div class="grp"><div class="h">Memory</div><div class="ls"><span class="lc core">mem0ai</span><span class="lc">langgraph checkpointers</span><span class="lc">redis</span></div></div>
+      <div class="grp"><div class="h">Caching &amp; reliability</div><div class="ls"><span class="lc">redis</span><span class="lc">langchain-redis</span><span class="lc">gptcache</span><span class="lc">tenacity</span></div></div>
+      <div class="grp"><div class="h">Eval &amp; testing</div><div class="ls"><span class="lc core">ragas</span><span class="lc core">deepeval</span><span class="lc">pytrec_eval</span><span class="lc">promptfoo</span><span class="lc">pytest</span><span class="lc">pytest-asyncio</span></div></div>
+      <div class="grp"><div class="h">Observability</div><div class="ls"><span class="lc core">langfuse</span><span class="lc">opentelemetry</span><span class="lc">loguru</span><span class="lc">structlog</span></div></div>
+      <div class="grp"><div class="h">Guardrails &amp; security</div><div class="ls"><span class="lc core">guardrails-ai</span><span class="lc">nemoguardrails</span><span class="lc">presidio-analyzer</span><span class="lc">llama-guard · ollama</span></div></div>
+      <div class="grp"><div class="h">Run &amp; LLMOps (local)</div><div class="ls"><span class="lc">python CLI</span><span class="lc">fastapi · optional</span><span class="lc">uvicorn</span></div></div>
+      <div class="grp"><div class="h">Auth &amp; config</div><div class="ls"><span class="lc">python-dotenv</span><span class="lc">pydantic-settings</span><span class="lc">PyJWT</span><span class="lc">passlib</span></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 07 DELIVERABLES + RULES -->
+<section class="sec">
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <div class="lbl"><span class="n">09</span><h2>Deliverables</h2></div>
+        <ul class="ck">
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>Six agents in <b>one LangGraph pipeline</b>, end to end</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Seeded KB</b> in a vector DB with hybrid retrieval + rerank</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>mem0 memory</b> that persists across runs</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Eval report</b> — golden set, faithfulness, judge pass-rate</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Langfuse traces</b> of a full run</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span><b>Guardrail tests</b> — prompt-injection + PII — passing</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m5 12 5 5L20 6"/></svg><span>Runs <b>locally</b> (CLI or simple API) with an <b>eval-gated CI</b> check</span></li>
+        </ul>
+      </div>
+      <div>
+        <div class="lbl"><span class="n">10</span><h2>Ground rules</h2></div>
+        <ul class="ck x">
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span>It must <b>run end to end</b> and produce code</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span>Build agents <b>explicitly</b> — tools, schemas, graph</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span><b>Bound every loop</b> and retry</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span><b>Open-source only</b>; no secrets in the repo</span></li>
+          <li><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span><b>Trace it and gate it</b> — failing evals fail the run</span></li>
+        </ul>
+        <div class="skip">
+          <div class="h">BEYOND THE MVP — STRETCH</div>
+          <div class="ls"><span class="sc">GraphRAG · Neo4j</span><span class="sc">LoRA fine-tune</span><span class="sc">vLLM · k8s scaling</span><span class="sc">canary rollout</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

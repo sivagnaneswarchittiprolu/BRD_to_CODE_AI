@@ -1,0 +1,10 @@
+{"id": "E1", "text": "Let a customer sign in with email and password; store passwords hashed; 30-minute session.", "layer": "backend"}
+{"id": "E2", "text": "A ticket form with subject and description; submit disabled until filled; success toast.", "layer": "frontend"}
+{"id": "E3", "text": "Show agents a ticket list, 20 per page, newest first, with an empty state.", "layer": "frontend"}
+{"id": "E4", "text": "Search tickets by keyword without firing a request on every keystroke.", "layer": "frontend"}
+{"id": "E5", "text": "On new ticket, email the support inbox the subject, description and customer email.", "layer": "backend"}
+{"id": "E6", "text": "Allow at most 5 ticket submissions per customer per minute; reject the 6th.", "layer": "backend"}
+{"id": "E7", "text": "Nightly job that scans inventory and flags items below their reorder threshold.", "layer": "backend"}
+{"id": "E8", "text": "A dashboard table of flagged items, sortable by quantity, refreshes on load.", "layer": "frontend"}
+{"id": "E9", "text": "Inline editor for an item's reorder threshold, validating a non-negative number.", "layer": "frontend"}
+{"id": "E10", "text": "Export the current flagged-items list as a CSV file.", "layer": "backend"}

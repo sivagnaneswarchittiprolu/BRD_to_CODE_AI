@@ -1,0 +1,31 @@
+# --- core (needed for the MVP) ---
+langchain
+langchain-core
+langchain-google-genai    # Gemini API client
+langgraph
+langgraph-checkpoint-sqlite
+pydantic>=2
+python-dotenv
+chromadb                  # local vector DB (default embeddings, no server)
+rank-bm25                 # keyword side of hybrid retrieval
+pypdf
+python-docx
+tiktoken
+scikit-learn
+tenacity
+pytest
+ruff
+
+# --- add when you reach that step ---
+mem0ai                    # Step 7  long-term memory
+langfuse                  # Step 0  tracing (free cloud tier)
+deepeval                  # Step 6/8 LLM-as-judge + eval
+ragas                     # Step 9  RAG metrics
+pytrec_eval               # retrieval metrics (NDCG / recall@k)
+
+# --- stretch / optional (heavier installs) ---
+# sentence-transformers   # better embeddings
+# FlagEmbedding           # bge cross-encoder reranker
+# unstructured            # richer document parsing
+# guardrails-ai           # Step 8 guardrails
+# presidio-analyzer       # Step 8 PII redaction

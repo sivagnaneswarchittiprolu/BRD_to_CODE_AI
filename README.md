@@ -5,9 +5,7 @@ reviewed, tested Python/React code — automatically. Six specialised agents
 hand work to each other, recover from bad output, ground every line in cited
 reusable code, and deliver only what passes the quality gate.
 
-> **New here?** Read [`docs/HOW_IT_WAS_BUILT.md`](docs/HOW_IT_WAS_BUILT.md) —
-> the full story of every technology and technique, why each was chosen, and
-> how the whole pipeline works, explained from scratch.
+> **New here?** Read [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full code flow, agent behavior, auth/email lifecycle, storage map, and AWS architecture, or [`docs/HOW_IT_WAS_BUILT.md`](docs/HOW_IT_WAS_BUILT.md) for the design rationale.
 >
 > **Just want to run it?** Every command (setup, pipeline, tests, debugging,
 > cleanup) is in one place: [`docs/COMMANDS.md`](docs/COMMANDS.md).
@@ -27,9 +25,7 @@ pip install -r requirements.txt
 copy .env.example .env                                # then paste your Gemini API key
 ```
 
-`.env` keys (see `.env.example`): `LLM_API_KEY` (required; Gemini API key),
-`LLM_MODEL=gemini-2.5-flash`, optional `LANGFUSE_*` for tracing, optional `SMTP_*` +
-`DELIVERY_EMAIL_TO` to enable the email delivery channel, `MEMORY_DIR`.
+`.env` keys (see `.env.example`): `LLM_PROVIDER` (`groq`, `ollama`, `gemini`, or `openai`), provider key (`GROQ_API_KEY` / `LLM_API_KEY`), `GROQ_MODEL` / `LLM_MODEL`, optional `DATABASE_URL` (PostgreSQL; defaults to local JSON fallback when unset), `AUTH_SECRET`, optional `LANGFUSE_*` for tracing, optional `SMTP_*` + `DELIVERY_EMAIL_TO`, and `MEMORY_DIR`.
 
 ## Run it
 
@@ -53,13 +49,16 @@ classify → retrieve → generate → judge, and A6 writes passing artifacts in
 python web_ui.py --host 127.0.0.1 --port 8080
 ```
 
-Open `http://127.0.0.1:8080` for the live dashboard (BRD upload, A1–A6 inspector views, SSE logs, retry history, approval gate, and ZIP artifact download).
+Open `http://127.0.0.1:8080` for the live dashboard:
+- **JWT Signup & Login (`auth.py`)**: Register or sign in with email and password (`bcrypt` hashing stored in PostgreSQL when `DATABASE_URL` is configured, or `.auth/users.json` locally), HS256 JWT tokens, and browser `localStorage` session persistence.
+- **Live Pipeline Dashboard**: BRD upload/paste/samples, `A1`–`A6` inspector views, real-time SSE logs, per-cycle `A2`–`A6` status resets (keeping `A1` `passed`), Judge retry history, completion email notification to your registered address (`.auth/outbox/` + SMTP when `SMTP_HOST` is set), approval gate, and ZIP artifact download.
 
-## Docker
+## Docker (App + PostgreSQL)
 
-The image contains the Python runtime dependencies, Node.js and the local
-`esbuild` JSX checker. Test/evaluation-only packages are left out. Runtime
-state and generated artifacts are not included in the image.
+The container image bundles Python runtime dependencies (including `bcrypt` and
+`psycopg[binary]`), Node.js, the local `esbuild` JSX checker, `eval/eval_set.jsonl`
+for `A2`, and `web/`. Runtime databases, `.env`, `.auth/`, and generated artifacts
+are excluded from the build context.
 
 Create a local environment file and add the appropriate provider key before
 running pipeline operations (the file is excluded from Docker build context):
@@ -67,22 +66,34 @@ running pipeline operations (the file is excluded from Docker build context):
 ```bash
 cp .env.example .env
 # edit .env and set the API key for your selected LLM provider
-docker compose build
-docker compose up
+docker compose up -d --build
 ```
+
+`docker-compose.yml` starts two health-checked services:
+- `postgres` (`postgres:16-alpine`, port `5432`) backed by `code_factory_pgdata`
+- `code-factory` (port `8080`) wired to `DATABASE_URL=postgresql://codefactory:codefactory@postgres:5432/codefactory`
 
 On Windows PowerShell, use `Copy-Item .env.example .env` for the first
 command. The Compose service injects `.env` at runtime; it is never copied into
 the image. The env file is optional for opening the UI, but an LLM provider key
 is needed to run the generation pipeline.
 
-Open `http://127.0.0.1:8080`. Delivered files persist in `./out`; Chroma,
-checkpoints, memory, uploaded BRDs, and Chroma's runtime model cache use named
-Docker volumes. Chroma downloads its default embedding model on first startup;
-allow some time for the initial KB seed and model download. The model stays in
-its cache volume and is not included in the image. To remove those
-databases/uploads/cache, remove the corresponding volumes with
+Open `http://127.0.0.1:8080`. Delivered files persist in `./out`; PostgreSQL data,
+auth secrets/outbox, Chroma, checkpoints, memory, uploaded BRDs, and Chroma's
+runtime model cache use named Docker volumes. Chroma downloads its default embedding
+model on first startup; allow some time for the initial KB seed and model download.
+To remove those databases/uploads/cache, remove the corresponding volumes with
 `docker compose down --volumes` (this does not delete `./out`).
+
+## AWS Deployment (`ap-south-2`)
+
+The containerized stack is structured for **Amazon ECR + ECS Fargate + ALB + Amazon RDS for PostgreSQL**:
+- **Registry**: Push the `linux/amd64` Docker image to Amazon ECR (`code-factory`).
+- **Database**: Amazon RDS PostgreSQL (`code-factory-db`, private subnet, port `5432` open only from the ECS task security group), connected via `DATABASE_URL=postgresql://<user>:<pass>@<rds-endpoint>:5432/codefactory?sslmode=require`.
+- **Secrets**: Store `GROQ_API_KEY`, `AUTH_SECRET`, and `DATABASE_URL` in AWS SSM Parameter Store (`SecureString`) injected into the ECS task definition (`code-factory-task`).
+- **Compute & Load Balancer**: ECS Fargate (`desiredCount=1`, `1 vCPU`, `2 GB RAM`, logs to `/ecs/code-factory`) behind an Application Load Balancer with `300s` idle timeout for SSE (`/api/runs/{run_id}/events`) and health check `/api/status` on port `8080`.
+
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full storage table, agent flow, and AWS network/security layout.
 
 On Linux, ensure the bind-mounted `out` directory is writable by container UID
 10001 (for example, pre-create it and grant that UID ownership).
@@ -119,7 +130,7 @@ Shared state is `state.py`; the typed contracts between agents are `schemas.py`.
 ## Tests
 
 ```bash
-.venv\Scripts\python.exe -m pytest tests -q          # 76 passed, 2 skipped, offline, ~10s
+.venv\Scripts\python.exe -m pytest tests -q          # 88 passed, 2 skipped, offline
 set RUN_LLM_TESTS=1 && pytest tests -q               # + live-gateway eval gate & pipeline
 ```
 

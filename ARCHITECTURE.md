@@ -165,3 +165,36 @@ Two-stage validation gate:
   - Run locally without Docker (JSON auth fallback unless `DATABASE_URL` is set): `python web_ui.py --host 127.0.0.1 --port 8080`
   - Run CLI directly: `python run.py data/sample_brd.md --approve`
   - Run offline tests: `pytest tests -q`
+
+---
+
+## 6. AWS Production Architecture (`ap-south-2`)
+
+```text
+Internet
+  │  HTTP :80 (HTTPS via ACM recommended for production)
+  ▼
+Application Load Balancer (code-factory-alb, idle_timeout=300s for SSE)
+  │  Target Group (code-factory-tg, HTTP :8080, health check: GET /api/status)
+  ▼
+ECS Fargate Service (code-factory-cluster / code-factory-service, desiredCount=1)
+  │  Task: code-factory-task (1 vCPU, 2 GB RAM, ECR image code-factory:latest)
+  │  Injected SSM SecureStrings: GROQ_API_KEY, AUTH_SECRET, DATABASE_URL
+  │  Logs: CloudWatch /ecs/code-factory (14-day retention)
+  │
+  ├──► Outbound HTTPS: Groq / LLM API
+  └──► Private TCP :5432 (?sslmode=require)
+         ▼
+Amazon RDS for PostgreSQL (code-factory-db, db.t4g.micro, PostgreSQL 16.12, PubliclyAccessible=false)
+```
+
+### Security Groups & Access Isolation
+- **`code-factory-alb-sg`**: Inbound `0.0.0.0/0` on TCP `80`.
+- **`code-factory-ecs-sg`**: Inbound TCP `8080` allowed **only** from `code-factory-alb-sg`.
+- **`code-factory-rds-sg`**: Inbound TCP `5432` allowed **only** from `code-factory-ecs-sg` (RDS is not publicly accessible).
+- **IAM Role (`code-factory-ecs-exec-role`)**: Grants ECS pull access to ECR, CloudWatch logging, and `ssm:GetParameters` / `kms:Decrypt` scoped to `/code-factory/*`.
+
+### Single-Task Note & Scaling Path
+- User accounts reside durably in **Amazon RDS PostgreSQL**.
+- Active `RunRecord` progress, SSE `asyncio.Queue` streams, `.checkpoints/`, `.memory/`, `.auth/outbox/`, and `./out/` remain local to the running Fargate task (`desiredCount=1`).
+- Scaling beyond 1 task requires externalizing run state/dispatch (e.g., Amazon SQS + Postgres checkpoints) and moving generated artifacts to Amazon S3 or EFS.

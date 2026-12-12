@@ -268,7 +268,7 @@ function getSelectedRequirement() {
   return reqs.find((r) => r.id === state.selectedReqId) || reqs[0];
 }
 
-async function fetchStatus({ syncActive = true } = {}) {
+async function fetchStatus({ syncActive = true, loadRecent = true } = {}) {
   const res = await fetch("/api/status", { cache: "no-store" });
   if (!res.ok) return;
   state.statusData = await res.json();
@@ -283,11 +283,45 @@ async function fetchStatus({ syncActive = true } = {}) {
     }
     state.activeRun = null;
   }
-  if (!state.activeRun && recent.length) {
+  if (!state.activeRun && loadRecent && recent.length) {
     await loadRun(recent[0].run_id);
     return;
   }
   renderAll();
+}
+
+async function refreshEntireState() {
+  if (state.eventSource) {
+    state.eventSource.close();
+    state.eventSource = null;
+  }
+  state.activeRun = null;
+  state.selectedReqId = null;
+  state.selectedArtifactPath = null;
+  state.selectedKbName = null;
+  state.selectedFile = null;
+  state.logFilter = "all";
+  state.dismissedError = false;
+  state.dismissedNotifyRunId = null;
+  state.showNotifyBody = false;
+
+  const logFilterEl = document.getElementById("logLevelFilter");
+  if (logFilterEl) logFilterEl.value = "all";
+  const fileInput = document.getElementById("brdFileInput");
+  if (fileInput) fileInput.value = "";
+  const fileBadge = document.getElementById("selectedFileBadge");
+  if (fileBadge) {
+    fileBadge.textContent = "";
+    fileBadge.classList.add("hidden");
+  }
+  const pasteEl = document.getElementById("pasteContent");
+  if (pasteEl) pasteEl.value = "";
+  const autoCheck = document.getElementById("autoApproveCheck");
+  if (autoCheck) autoCheck.checked = false;
+
+  switchView("overview");
+  await fetchStatus({ syncActive: false, loadRecent: false });
+  await refreshArtifacts();
 }
 
 async function loadRun(runId) {
@@ -352,13 +386,18 @@ function renderSidebarEnv() {
 function renderSampleSelect() {
   const sel = document.getElementById("sampleSelect");
   const samples = state.statusData?.sample_brds || [];
-  if (!sel.options.length && samples.length) {
+  const prevVal = sel.value;
+  if (samples.length) {
+    sel.innerHTML = "";
     samples.forEach((s) => {
       const opt = document.createElement("option");
       opt.value = s.name;
       opt.textContent = `${s.name} (${(s.size / 1024).toFixed(1)} KB)`;
       sel.appendChild(opt);
     });
+    if (prevVal && samples.some((s) => s.name === prevVal)) {
+      sel.value = prevVal;
+    }
   }
   const current = samples.find((s) => s.name === sel.value) || samples[0];
   document.getElementById("samplePreview").textContent =
@@ -1133,8 +1172,7 @@ function initEvents() {
     btn.disabled = true;
     btn.textContent = "Refreshing...";
     try {
-      await fetchStatus({ syncActive: true });
-      await refreshArtifacts();
+      await refreshEntireState();
       btn.textContent = "Refreshed";
       setTimeout(() => {
         if (!btn.disabled) btn.textContent = "Refresh";

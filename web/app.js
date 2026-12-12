@@ -268,21 +268,30 @@ function getSelectedRequirement() {
   return reqs.find((r) => r.id === state.selectedReqId) || reqs[0];
 }
 
-async function fetchStatus() {
-  const res = await fetch("/api/status");
+async function fetchStatus({ syncActive = true } = {}) {
+  const res = await fetch("/api/status", { cache: "no-store" });
   if (!res.ok) return;
   state.statusData = await res.json();
   renderSidebarEnv();
   renderSampleSelect();
-  if (!state.activeRun && state.statusData.recent_runs?.length) {
-    const latestId = state.statusData.recent_runs[0].run_id;
-    await loadRun(latestId);
+  const recent = state.statusData.recent_runs || [];
+  if (state.activeRun && syncActive) {
+    const exists = recent.some((r) => r.run_id === state.activeRun.run_id);
+    if (exists) {
+      await loadRun(state.activeRun.run_id);
+      return;
+    }
+    state.activeRun = null;
+  }
+  if (!state.activeRun && recent.length) {
+    await loadRun(recent[0].run_id);
+    return;
   }
   renderAll();
 }
 
 async function loadRun(runId) {
-  const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`);
+  const res = await fetch(`/api/runs/${encodeURIComponent(runId)}`, { cache: "no-store" });
   if (!res.ok) return;
   state.activeRun = await res.json();
   if (state.activeRun.status === "running" || state.activeRun.status === "queued") {
@@ -321,7 +330,7 @@ function subscribeRunEvents(runId) {
 }
 
 async function refreshArtifacts() {
-  const res = await fetch("/api/artifacts");
+  const res = await fetch("/api/artifacts", { cache: "no-store" });
   if (!res.ok || !state.statusData) return;
   state.statusData.artifacts = await res.json();
   renderSidebarEnv();
@@ -1028,6 +1037,7 @@ function switchView(viewName) {
     document.getElementById("pageTitle").textContent = "Delivered Artifacts";
     document.getElementById("pageSubtitle").textContent = "Inspect generated files, SHA-256 manifest hashes, and download bundles";
     renderArtifactsView();
+    refreshArtifacts();
   } else {
     document.getElementById("view-overview").classList.add("active");
     document.getElementById("pageTitle").textContent = "Workflow Overview";
@@ -1118,7 +1128,22 @@ function initEvents() {
   document.getElementById("closeSidebarBtn").addEventListener("click", closeMobileSidebar);
   document.getElementById("sidebarBackdrop").addEventListener("click", closeMobileSidebar);
 
-  document.getElementById("refreshBtn").addEventListener("click", fetchStatus);
+  document.getElementById("refreshBtn").addEventListener("click", async () => {
+    const btn = document.getElementById("refreshBtn");
+    btn.disabled = true;
+    btn.textContent = "Refreshing...";
+    try {
+      await fetchStatus({ syncActive: true });
+      await refreshArtifacts();
+      btn.textContent = "Refreshed";
+      setTimeout(() => {
+        if (!btn.disabled) btn.textContent = "Refresh";
+      }, 1200);
+    } finally {
+      btn.disabled = false;
+      if (btn.textContent === "Refreshing...") btn.textContent = "Refresh";
+    }
+  });
   document.getElementById("jumpRunBtn").addEventListener("click", () => {
     switchView("overview");
     document.getElementById("launchpadPanel").scrollIntoView({ behavior: "smooth" });
